@@ -2763,7 +2763,6 @@
           ${summary}
           ${table}
         </div>
-        <p class="bltn-watermark">Document non officiel, à vérifier auprès de l'administration</p>
         <footer class="bltn-foot">
           <button type="button" class="bltn-btn bltn-btn-text" data-close>${escHtml(t('prof_bulletin_close'))}</button>
           <div class="bltn-foot-main">
@@ -2967,13 +2966,6 @@
     const pages = doc.getNumberOfPages();
     for (let p = 1; p <= pages; p += 1) {
       doc.setPage(p);
-      doc.saveGraphicsState();
-      doc.setGState(new doc.GState({ opacity: 0.06 }));
-      doc.setTextColor(23, 43, 75);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(34);
-      doc.text('SUNU MOYENNE — DOCUMENT NON OFFICIEL', pageWidth / 2, pageHeight / 2, { align: 'center', angle: 38 });
-      doc.restoreGraphicsState();
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
       doc.setTextColor(113, 128, 120);
