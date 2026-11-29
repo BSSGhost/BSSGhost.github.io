@@ -10753,6 +10753,7 @@ html.dark-mode .bltn-btn-primary {
   border-radius: 9px;
   cursor: pointer;
   box-shadow: none;
+  overflow: visible; /* le style global des boutons coupe le badge, qui dépasse du coin */
 }
 .notif-bell::after { content: none; }
 .notif-bell svg { width: 18px; height: 18px; }
@@ -10778,8 +10779,11 @@ html.dark-mode .bltn-btn-primary {
   font-weight: 800;
   line-height: 20px;
   text-align: center;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px #fffdf8;
   z-index: 10;
 }
+html.dark-mode .notif-badge { box-shadow: 0 0 0 2px var(--card-strong); }
 html.dark-mode .notif-bell { background: var(--card-strong); color: var(--blue-400); border-color: rgba(160, 174, 196, 0.2); }
 
 .notif-panel {
