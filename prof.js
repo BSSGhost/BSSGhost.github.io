@@ -2676,6 +2676,26 @@
     return { rows, semesterAvg };
   }
 
+  /* Rang dans la classe pour le semestre actif. Affiché uniquement si tous les élèves
+     de la classe ont une moyenne dans toutes les matières : sinon le rang serait
+     calculé sur des données incomplètes et n'est pas montré. Ex æquo : même rang. */
+  function bulletinRank(student) {
+    const students = store[activeClass]?.eleves || [];
+    const records = Object.values(store[activeClass]?.semestres?.[activeSem] || {});
+    if (students.length < 2 || !records.length) return null;
+    const complete = students.every((s) =>
+      records.every((rec) => moyenneFromNotes(rec.notes ? rec.notes[s.id] : null, rec.composition) !== null)
+    );
+    if (!complete) return null;
+    const mine = computeBulletin(student).semesterAvg;
+    if (mine === null) return null;
+    const higher = students.filter((s) => {
+      const avg = computeBulletin(s).semesterAvg;
+      return avg !== null && avg > mine + 1e-9;
+    }).length;
+    return { rank: higher + 1, total: students.length };
+  }
+
   function showBulletin(student) {
     if (document.querySelector('.bltn-modal')) return;
     const opener = document.activeElement;
@@ -2683,12 +2703,13 @@
     const hasAvg = semesterAvg !== null;
     const mention = hasAvg && typeof getMention === 'function' ? getMention(semesterAvg) : null;
     const tone = mention ? bulletinTone(mention.cls) : 'none';
+    const rankInfo = hasAvg ? bulletinRank(student) : null;
     const studentName = getStudentName(student);
     const meta = `${t('pdf_classe', { classe: activeClass })} · ${semLabel(activeSem)}`;
 
     const RING_R = 44;
     const RING_C = 2 * Math.PI * RING_R;
-    const ringTarget = hasAvg ? RING_C * (1 - Math.min(Math.max(semesterAvg, 0), 20) / 20) : RING_C;
+    const gaugeValue = hasAvg ? Math.min(Math.max(semesterAvg, 0), 20) : 0;
 
     const starIcon =
       '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.06 6.6.79-4.9 4.5 1.28 6.6L12 17.3l-5.88 3.15 1.28-6.6-4.9-4.5 6.6-.79L12 2.5Z"/></svg>';
@@ -2699,28 +2720,39 @@
     const closeIcon =
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
+    const avgAria = hasAvg ? ` : ${formatBulletinNumber(semesterAvg)} / 20` : '';
     const summary = `
-      <section class="bltn-summary bltn-tone-${tone}" aria-label="${escHtml(t('prof_bulletin_general_avg'))}">
-        <div class="bltn-ring" aria-hidden="true">
-          <svg viewBox="0 0 100 100">
-            <circle class="bltn-ring-track" cx="50" cy="50" r="${RING_R}"></circle>
-            <circle class="bltn-ring-value" cx="50" cy="50" r="${RING_R}"
-              stroke-dasharray="${RING_C.toFixed(2)}" stroke-dashoffset="${RING_C.toFixed(2)}"></circle>
-          </svg>
+      <section class="bltn-summary bltn-tone-${tone}" role="group" aria-label="${escHtml(t('prof_bulletin_general_avg'))}${escHtml(avgAria)}">
+        <div class="bltn-gauge">
+          <div class="bltn-ring" aria-hidden="true">
+            <svg viewBox="0 0 100 100">
+              <circle class="bltn-ring-track" cx="50" cy="50" r="${RING_R}"></circle>
+              <circle class="bltn-ring-value" cx="50" cy="50" r="${RING_R}"
+                stroke-dasharray="${RING_C.toFixed(2)}" stroke-dashoffset="${RING_C.toFixed(2)}"></circle>
+            </svg>
+            <div class="bltn-ring-center">
+              ${hasAvg
+                ? `<strong class="bltn-ring-num">${formatBulletinNumber(semesterAvg)}</strong><span>/20</span>`
+                : `<strong class="bltn-ring-num bltn-ring-empty">—</strong>`}
+            </div>
+          </div>
+          <p class="bltn-ring-caption">${escHtml(t('prof_bulletin_ring_caption'))}</p>
         </div>
         <div class="bltn-summary-main">
-          <p class="bltn-summary-label">${escHtml(t('prof_bulletin_general_avg'))}</p>
-          ${hasAvg
-            ? `<p class="bltn-summary-value"><strong>${formatBulletinNumber(semesterAvg)}</strong><span>/20</span></p>`
-            : `<p class="bltn-summary-value bltn-summary-empty"><strong>—</strong></p>
-               <p class="bltn-summary-hint">${escHtml(t('prof_bulletin_avg_pending'))}</p>`}
+          ${mention
+            ? `<div class="bltn-fact" style="--k:0">
+                 <span class="bltn-appreciation-label">${escHtml(t('prof_bulletin_mention'))}</span>
+                 <span class="bltn-appreciation-chip">${tone === 'top' ? starIcon : ''}${escHtml(mention.label)}</span>
+               </div>`
+            : ''}
+          ${rankInfo
+            ? `<div class="bltn-fact" style="--k:1">
+                 <span class="bltn-appreciation-label">${escHtml(t('prof_bulletin_rank'))}</span>
+                 <span class="bltn-fact-value"><strong>${rankInfo.rank}</strong> / ${rankInfo.total}</span>
+               </div>`
+            : ''}
+          ${hasAvg ? '' : `<p class="bltn-summary-hint">${escHtml(t('prof_bulletin_avg_pending'))}</p>`}
         </div>
-        ${mention
-          ? `<div class="bltn-appreciation">
-               <span class="bltn-appreciation-label">${escHtml(t('prof_bulletin_mention'))}</span>
-               <span class="bltn-appreciation-chip">${tone === 'top' ? starIcon : ''}${escHtml(mention.label)}</span>
-             </div>`
-          : ''}
       </section>`;
 
     const table = rows.length
@@ -2732,9 +2764,9 @@
                <th scope="col" class="bltn-col-num">${escHtml(t('th_moyenne'))}</th>
              </tr></thead>
              <tbody>${rows
-               .map((r) => {
+               .map((r, index) => {
                  const g = r.moy === null || typeof gradeClass !== 'function' ? '' : ` bltn-${gradeClass(r.moy)}`;
-                 return `<tr>
+                 return `<tr style="--i:${Math.min(index, 11)}">
                    <th scope="row" class="bltn-col-subject">${escHtml(showMatiere(r.matiere))}</th>
                    <td class="bltn-col-num">${r.coef}</td>
                    <td class="bltn-col-num bltn-avg${g}">${r.moy === null ? '—' : formatBulletinNumber(r.moy)}</td>
@@ -2782,9 +2814,47 @@
     const logo = modal.querySelector('.bltn-logo');
     logo.addEventListener('error', () => logo.remove());
 
-    /* Anneau de progression : animé à l'ouverture (désactivé si mouvement réduit via CSS) */
+    /* Jauge + moyenne centrale : un seul pilote d'animation pour que l'anneau et le
+       compteur restent parfaitement synchronisés. L'anneau représente moyenne / 20.
+       Sans animation (mouvement réduit) ou avant impression : valeur finale directe. */
     const ring = modal.querySelector('.bltn-ring-value');
-    requestAnimationFrame(() => requestAnimationFrame(() => ring.setAttribute('stroke-dashoffset', ringTarget.toFixed(2))));
+    const ringNum = modal.querySelector('.bltn-ring-num');
+    const reduceMotion = typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const GAUGE_DELAY = 380;
+    const GAUGE_DURATION = 1000;
+    let gaugeTimer = 0;
+    let gaugeFrame = 0;
+
+    function paintGauge(fraction) {
+      ring.setAttribute('stroke-dashoffset', (RING_C * (1 - (gaugeValue * fraction) / 20)).toFixed(2));
+      if (hasAvg && ringNum) ringNum.textContent = formatBulletinNumber(semesterAvg * fraction);
+    }
+
+    function stopGauge() {
+      clearTimeout(gaugeTimer);
+      cancelAnimationFrame(gaugeFrame);
+    }
+
+    function settleGauge() {
+      stopGauge();
+      paintGauge(1);
+    }
+
+    if (!hasAvg || reduceMotion) {
+      paintGauge(1);
+    } else {
+      paintGauge(0);
+      gaugeTimer = setTimeout(() => {
+        const startedAt = performance.now();
+        const step = (now) => {
+          const progress = Math.min((now - startedAt) / GAUGE_DURATION, 1);
+          paintGauge(1 - Math.pow(1 - progress, 3));
+          if (progress < 1) gaugeFrame = requestAnimationFrame(step);
+        };
+        gaugeFrame = requestAnimationFrame(step);
+      }, GAUGE_DELAY);
+    }
 
     function onKeydown(e) {
       if (e.key === 'Escape') {
@@ -2809,6 +2879,7 @@
     }
 
     function close() {
+      stopGauge();
       document.removeEventListener('keydown', onKeydown, true);
       modal.remove();
       document.body.style.overflow = previousOverflow;
@@ -2816,6 +2887,7 @@
     }
 
     function printBulletin() {
+      settleGauge();
       document.body.classList.add('bltn-printing');
       const cleanup = () => {
         document.body.classList.remove('bltn-printing');
@@ -2828,7 +2900,7 @@
     modal.querySelectorAll('[data-close]').forEach((el) => el.addEventListener('click', close));
     modal.querySelector('[data-print]').addEventListener('click', printBulletin);
     modal.querySelector('[data-pdf]').addEventListener('click', () =>
-      exportBulletinPdf(studentName, { rows, semesterAvg, mention })
+      exportBulletinPdf(studentName, { rows, semesterAvg, mention, rank: rankInfo })
     );
     document.addEventListener('keydown', onKeydown, true);
     card.focus({ preventScroll: true });
@@ -2923,6 +2995,17 @@
       doc.setFontSize(13);
       doc.setTextColor(29, 106, 82);
       doc.text(data.mention.label, contentRight - 16, y + 46, { align: 'right' });
+    }
+    if (data.rank) {
+      const rankX = margin + tableWidth / 2;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(113, 128, 120);
+      doc.text(t('prof_bulletin_rank'), rankX, y + 22, { align: 'center' });
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(13);
+      doc.setTextColor(23, 43, 75);
+      doc.text(`${data.rank.rank} / ${data.rank.total}`, rankX, y + 46, { align: 'center' });
     }
     y += 62 + 24;
 
