@@ -131,7 +131,7 @@ const translations = {
     faq_h3: "Comment ça marche ?",
     faq_subtitle: "Comprendre le calcul de votre moyenne en quelques points",
     faq_q1: "Les coefficients officiels sont-ils pré-remplis automatiquement ?",
-    faq_a1: "Oui, pour les classes de 2nde, 1ère et Terminale, le site vous suggère automatiquement les coefficients officiels de chaque matière (basés sur la grille des épreuves du Baccalauréat sénégalais) dès que vous choisissez votre série. Ce coefficient reste modifiable si votre établissement en utilise un différent.",
+    faq_a1: "Oui, pour les classes de 1ère et Terminale, le site vous suggère automatiquement les coefficients officiels de chaque matière (basés sur la grille des épreuves du Baccalauréat sénégalais) dès que vous choisissez votre série. Ce coefficient reste modifiable si votre établissement en utilise un différent.",
     faq_q2: "Qu'est-ce qu'un coefficient et à quoi sert-il ?",
     faq_a2: "Le coefficient représente l'importance d'une matière dans votre semestre. Une matière à fort coefficient (ex : 4 ou 5) pèse davantage dans votre moyenne générale qu'une matière à faible coefficient (ex : 1 ou 2). Les points d'une matière sont calculés en multipliant sa moyenne par son coefficient.",
     faq_q3: "Comment est calculée la moyenne du semestre ?",
@@ -867,7 +867,7 @@ const translations = {
     faq_h3: "How does it work?",
     faq_subtitle: "Understanding how your average is calculated",
     faq_q1: "Are official coefficients filled in automatically?",
-    faq_a1: "Yes, for grades 2nde, 1ère and Terminale, the site automatically suggests the official coefficient for each subject (based on the Senegalese Baccalaureate exam grid) as soon as you choose your series. This coefficient remains editable if your school uses a different one.",
+    faq_a1: "Yes, for grades 1ère and Terminale, the site automatically suggests the official coefficient for each subject (based on the Senegalese Baccalaureate exam grid) as soon as you choose your series. This coefficient remains editable if your school uses a different one.",
     faq_q2: "What is a coefficient and what is it for?",
     faq_a2: "The coefficient represents how important a subject is in your semester. A subject with a high coefficient (e.g. 4 or 5) weighs more in your overall average than a subject with a low coefficient (e.g. 1 or 2). A subject's points are calculated by multiplying its average by its coefficient.",
     faq_q3: "How is the semester average calculated?",
@@ -2468,10 +2468,11 @@ const COEFFICIENTS_OFFICIELS = {
   }
 };
 
-const CLASSES_LYCEE = ['2nde', '1er', 'Tle'];
+/* Choix de série (S1/S2) et coefficients officiels suggérés : à partir du 1er. */
+const CLASSES_AVEC_SERIE = ['1er', 'Tle'];
 
 function getCoefficientOfficiel(classe, matiere) {
-  if (!CLASSES_LYCEE.includes(classe)) return null;
+  if (!CLASSES_AVEC_SERIE.includes(classe)) return null;
 
   const serie = document.querySelector('input[name="serie"]:checked')?.value;
   if (!serie) return null;
@@ -2577,7 +2578,7 @@ function restoreStudentProfile() {
     const langueRadio = document.querySelector(`input[name="langue"][value="${profile.langue}"]`);
     if (langueRadio) langueRadio.checked = true;
   }
-  if (profile.serie) {
+  if (profile.serie && CLASSES_AVEC_SERIE.includes(profile.classe)) {
     const serieRadio = document.querySelector(`input[name="serie"][value="${profile.serie}"]`);
     if (serieRadio) serieRadio.checked = true;
   }
@@ -3080,7 +3081,7 @@ function updateMatieres() {
 
   if (francoArabeGroup) francoArabeGroup.hidden = !CLASSES_FRANCO_ARABE.includes(selectedClasse);
 
-  if (CLASSES_LYCEE.includes(selectedClasse)) {
+  if (CLASSES_AVEC_SERIE.includes(selectedClasse)) {
     serieGroup.hidden = false;
   } else {
     serieGroup.hidden = true;
