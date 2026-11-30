@@ -135,7 +135,7 @@ function renderBell() {
 /* ============================== Journal : libellés ============================== */
 const ACTIONS = {
   login: ['Connexion', 'key-round', 'connexion'], password_changed: ['Mot de passe modifié', 'lock', 'securite', true],
-  school_year_created: ['Année scolaire créée', 'calendar-days', 'creation', true], class_created: ['Classe créée', 'school', 'creation'], class_updated: ['Classe modifiée', 'school', 'modification'],
+  school_year_created: ['Année scolaire créée', 'calendar-days', 'creation', true], class_created: ['Classe créée', 'school', 'creation'], school_year_updated: ['Dates de l’année scolaire modifiées', 'calendar-days', 'modification'], class_updated: ['Classe modifiée', 'school', 'modification'],
   student_created: ['Élève ajouté', 'user-plus', 'creation'], student_updated: ['Fiche élève modifiée', 'graduation-cap', 'modification'],
   teacher_created: ['Compte professeur créé', 'presentation', 'creation', true], teacher_updated: ['Professeur modifié', 'presentation', 'modification'],
   subject_created: ['Matière créée', 'book-open', 'creation'], subject_updated: ['Matière modifiée', 'book-open', 'modification'], class_subject_assigned: ['Affectation enregistrée', 'link', 'creation'],
@@ -211,14 +211,31 @@ function vYears() {
       return `<article class="ui-card ui-year ${y.is_current ? 'is-current' : ''}" style="--d:${i * 50}ms"><div class="ui-card-top"><h2>${esc(y.label)}</h2>${y.is_current ? badge('En cours', 'green') : y.is_active ? badge('Active', 'blue') : badge('Inactive', 'neutral')}</div>
         <p class="ui-card-sub">${esc(fmtDate(y.starts_on))} → ${esc(fmtDate(y.ends_on))}</p>
         <dl class="ui-kv"><div><dt>Classes</dt><dd>${cl.length}</dd></div><div><dt>Élèves inscrits</dt><dd>${n}</dd></div></dl>
-        <div class="ui-card-foot">${btn('Consulter', 'year-view', 'eye', 'ghost', `data-id="${y.id}"`)}</div></article>`;
+        <div class="ui-card-foot">${btn('Consulter', 'year-view', 'eye', 'ghost', `data-id="${y.id}"`)}${can('settings.edit') ? btn('Modifier les dates', 'year-edit', 'pencil', 'ghost', `data-id="${y.id}"`) : ''}</div></article>`;
     }).join('')}</div>`;
   });
 }
 function yearView(id) {
   const y = (D.years || []).find((x) => String(x.id) === String(id)); if (!y) return;
   const cl = (D.classes || []).filter((c) => c.school_year_id === y.id);
-  modal({ title: `Année ${y.label}`, size: 'md', body: `<dl class="ui-kv ui-kv--row"><div><dt>Statut</dt><dd>${y.is_current ? 'En cours' : y.is_active ? 'Active' : 'Inactive'}</dd></div><div><dt>Début</dt><dd>${esc(fmtDate(y.starts_on))}</dd></div><div><dt>Fin</dt><dd>${esc(fmtDate(y.ends_on))}</dd></div></dl><h3 class="ui-sub-title">Classes (${cl.length})</h3>${cl.length ? `<ul class="ui-list">${cl.map((c) => `<li><span>${esc(c.name)} ${c.level ? `<small>${esc(c.level)}</small>` : ''}</span><b>${esc(c.student_count)} élève${c.student_count > 1 ? 's' : ''}</b></li>`).join('')}</ul>` : empty('school', 'Aucune classe pour cette année')}` });
+  const m = modal({ title: `Année ${y.label}`, size: 'md',
+    footer: `<button type="button" class="ui-btn ui-btn--ghost" data-close>Fermer</button>${can('settings.edit') ? `<button type="button" class="ui-btn ui-btn--primary" data-edit>${icon('pencil')}<span>Modifier les dates</span></button>` : ''}`,
+    body: `<dl class="ui-kv ui-kv--row"><div><dt>Statut</dt><dd>${y.is_current ? 'En cours' : y.is_active ? 'Active' : 'Inactive'}</dd></div><div><dt>Début</dt><dd>${esc(fmtDate(y.starts_on))}</dd></div><div><dt>Fin</dt><dd>${esc(fmtDate(y.ends_on))}</dd></div></dl><h3 class="ui-sub-title">Classes (${cl.length})</h3>${cl.length ? `<ul class="ui-list">${cl.map((c) => `<li><span>${esc(c.name)} ${c.level ? `<small>${esc(c.level)}</small>` : ''}</span><b>${esc(c.student_count)} élève${c.student_count > 1 ? 's' : ''}</b></li>`).join('')}</ul>` : empty('school', 'Aucune classe pour cette année')}` });
+  m.el.querySelector('[data-edit]')?.addEventListener('click', () => { m.close(); yearEdit(id); });
+}
+
+/* Modification des dates de début et de fin (le libellé et l'année en cours ne changent pas). */
+const isoDay = (v) => (v ? String(v).slice(0, 10) : '');
+function yearEdit(id) {
+  const y = (D.years || []).find((x) => String(x.id) === String(id)); if (!y) return;
+  formModal({ title: `Dates de l’année ${y.label}`, size: 'sm', submitLabel: 'Enregistrer les dates',
+    fields: `<div class="ui-row">${field('Début', input('starts_on', { type: 'date', value: isoDay(y.starts_on) }))}${field('Fin', input('ends_on', { type: 'date', value: isoDay(y.ends_on) }))}</div><p class="ui-hint">Laissez un champ vide pour effacer la date.</p>`,
+    onSubmit: async (fd, m) => {
+      const starts = fd.get('starts_on') || null; const ends = fd.get('ends_on') || null;
+      if (starts && ends && ends <= starts) throw new Error('La date de fin doit être postérieure à la date de début.');
+      await api(`/api/admin/school-years/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ starts_on: starts, ends_on: ends }) });
+      m.close(); await mutate(async () => {}, 'Dates de l’année scolaire modifiées.');
+    } });
 }
 function yearNew() {
   formModal({ title: 'Nouvelle année scolaire', submitLabel: 'Créer l’année',
@@ -584,7 +601,7 @@ const ACT = {
   pw: () => { $('change-cancel').classList.remove('hidden'); show('change'); },
   toggle: (d) => toggleEntity(d),
   del: (d) => deleteEntity(d),
-  'year-new': yearNew, 'year-view': (d) => yearView(d.id),
+  'year-new': yearNew, 'year-view': (d) => yearView(d.id), 'year-edit': (d) => yearEdit(d.id),
   'student-new': studentNew, 'student-view': (d) => studentView(d.id), 'student-edit': (d) => studentEdit(d.id), 'student-bulletin': (d) => showAdminStudentBulletin(d.id),
   'teacher-new': teacherNew, 'teacher-view': (d) => teacherView(d.id), 'teacher-edit': (d) => teacherEdit(d.id),
   'class-new': classNew, 'class-edit': (d) => classEdit(d.id),
