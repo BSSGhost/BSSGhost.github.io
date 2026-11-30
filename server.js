@@ -17,6 +17,7 @@ import { isPublicStaticPath } from './security/static-policy.js';
 import { handleAdminTimetables, handleTeacherTimetables } from './backend/services/timetable.service.js';
 import { handleAdminDeletions } from './backend/services/admin-delete.service.js';
 import { handleAdminSchoolYearUpdate } from './backend/services/school-year.service.js';
+import { getResultsPilotage } from './backend/services/results-pilotage.service.js';
 import { calculateSubjectAverage, calculateGeneralAverage, parseGradeValue, isValidCoefficient } from './school-calculations.js';
 
 let mysqlInstance = null;
@@ -811,6 +812,60 @@ async function adminApi(req, res, url) {
     if(!name||name.length>100||!isValidCoefficient(coefficient))return json(res,400,{error:'donnees_invalides'});
     try{const [result]=await db.execute('INSERT INTO subjects (name,coefficient) VALUES (?,?)',[name,coefficient]);await audit(db,user.id,'subject_created','subject',req,{subject_id:result.insertId,name,coefficient});return json(res,201,{ok:true,id:result.insertId});}
     catch(error){if(error?.code==='ER_DUP_ENTRY')return json(res,409,{error:'matiere_deja_existante'});throw error;}
+  }
+  if (req.method === 'GET' && url.pathname === '/api/admin/pilotage') {
+    if (!can('reports.view') && !can('grades.view')) return json(res,403,{error:'droits_insuffisants'});
+    try {
+      const pilotage = await getResultsPilotage(db, {
+        year_id: url.searchParams.get('year_id'),
+        class_id: url.searchParams.get('class_id'),
+        period: url.searchParams.get('period'),
+        threshold: url.searchParams.get('threshold'),
+        search: url.searchParams.get('search'),
+        series: url.searchParams.get('series'),
+        sort: url.searchParams.get('sort'),
+        page: url.searchParams.get('page'),
+        page_size: url.searchParams.get('page_size')
+      });
+      return json(res,200,pilotage);
+    } catch (error) {
+      console.error('Erreur pilotage pédagogique:', error);
+      return json(res,500,{error:'serveur_indisponible',message:'Impossible de calculer les statistiques.'});
+    }
+  }
+  if (req.method === 'GET' && url.pathname === '/api/admin/pilotage/export') {
+    if (!can('reports.view') && !can('grades.view')) return json(res,403,{error:'droits_insuffisants'});
+    try {
+      const pilotage = await getResultsPilotage(db, {
+        year_id: url.searchParams.get('year_id'),
+        class_id: url.searchParams.get('class_id'),
+        period: url.searchParams.get('period'),
+        threshold: url.searchParams.get('threshold'),
+        search: url.searchParams.get('search'),
+        series: url.searchParams.get('series'),
+        sort: url.searchParams.get('sort'),
+        page: 1,
+        page_size: 1000
+      });
+      const lines = [['Rang','Nom','Prenom','Classe','Serie','Moyenne','Mention']];
+      for (const row of pilotage.ranking || []) lines.push([
+        row.rank ?? '',
+        row.last_name,
+        row.first_name,
+        row.class_name,
+        row.series || '',
+        row.general_average === null ? '' : Number(row.general_average).toFixed(2),
+        row.mention
+      ]);
+      const csv = lines.map((line) => line.map((value) => `"${String(value ?? '').replace(/"/g,'""')}"`).join(';')).join('\r\n');
+      res.setHeader('Content-Type','text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition',`attachment; filename="sunu-moyenne-${pilotage.year?.label || 'resultats'}-classement.csv"`);
+      res.end(`\ufeff${csv}`);
+      return true;
+    } catch (error) {
+      console.error('Erreur export pilotage:', error);
+      return json(res,500,{error:'serveur_indisponible',message:'Impossible de générer l’export.'});
+    }
   }
   if (req.method === 'GET' && url.pathname === '/api/admin/results') {
     if (!can('reports.view') && !can('grades.view')) return json(res,403,{error:'droits_insuffisants'});

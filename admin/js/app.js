@@ -14,7 +14,7 @@ const S = { user: null, loaded: false, route: 'accueil', lastBackup: null,
     classes: { q: '', year: '', status: '', page: 1 },
     subjects: { q: '', status: '', page: 1 },
     assignments: { cls: '', term: '', page: 1 },
-    results: { cls: '', term: '', data: null, page: 1 },
+    results: { cls: '', term: '', data: null, page: 1, year: '', period: 'annual', series: '', threshold: '', search: '', sort: 'desc' },
     logs: { q: '', actor: '', type: '', page: 1 }
   } };
 const D = {};
@@ -36,8 +36,8 @@ function sessionExpired() { S.user = null; show('login'); toast('Votre session a
 
 const LOADERS = {
   overview: { ok: () => true, url: '/api/admin/overview', pick: (d) => d.stats },
-  years: { ok: () => can('classes.view'), url: '/api/admin/school-years', pick: (d) => d.school_years },
-  classes: { ok: () => can('classes.view'), url: '/api/admin/classes', pick: (d) => d.classes },
+  years: { ok: () => can('classes.view') || can('reports.view') || can('grades.view'), url: '/api/admin/school-years', pick: (d) => d.school_years },
+  classes: { ok: () => can('classes.view') || can('reports.view') || can('grades.view'), url: '/api/admin/classes', pick: (d) => d.classes },
   students: { ok: () => can('students.view'), url: '/api/admin/students', pick: (d) => d.students },
   teachers: { ok: () => can('teachers.view'), url: '/api/admin/teachers', pick: (d) => d.teachers },
   subjects: { ok: () => can('subjects.view'), url: '/api/admin/subjects', pick: (d) => d.subjects },
@@ -65,7 +65,7 @@ const ROUTES = {
   matieres: { title: 'Matières', icon: 'book-open', group: 'GESTION PÉDAGOGIQUE', show: () => can('subjects.view'), render: vSubjects, list: lSubjects },
   affectations: { title: 'Affectations', icon: 'link', group: 'GESTION PÉDAGOGIQUE', show: () => can('subjects.view'), render: vAssignments, list: lAssignments },
   emplois: { title: 'Emplois du temps', icon: 'clock', group: 'GESTION PÉDAGOGIQUE', show: () => TT.show(), render: () => TT.render() },
-  resultats: { title: 'Résultats et moyennes', icon: 'bar-chart', group: 'GESTION PÉDAGOGIQUE', show: () => can('reports.view') || can('grades.view'), render: vResults, list: lResults },
+  resultats: { title: 'Résultats & Statistiques', icon: 'bar-chart', group: 'GESTION PÉDAGOGIQUE', show: () => can('reports.view') || can('grades.view'), render: vResults, list: lResults },
   administrateurs: { title: 'Administrateurs', icon: 'shield-check', group: 'ADMINISTRATION', show: isPrincipal, render: vAdmins },
   journal: { title: 'Journal d’activité', icon: 'scroll-text', group: 'ADMINISTRATION', show: isPrincipal, render: vLogs, list: lLogs },
   sauvegardes: { title: 'Sauvegardes', icon: 'database', group: 'ADMINISTRATION', show: isPrincipal, render: vBackups },
@@ -87,6 +87,7 @@ function renderRoute(animate = true) {
   const name = currentRouteName(); const r = ROUTES[name]; S.route = name;
   const view = $('view'); const scroll = window.scrollY;
   view.innerHTML = r.render();
+  if (name === 'resultats' && S.loaded) runResults();
   if (animate) { view.classList.remove('is-entering'); void view.offsetWidth; view.classList.add('is-entering'); window.scrollTo(0, 0); }
   else window.scrollTo(0, scroll);
   document.querySelectorAll('.ui-nav-item[data-route]').forEach((a) => a.classList.toggle('is-active', a.dataset.route === name));
@@ -488,36 +489,79 @@ function assignForm(existing) {
 
 /* ============================== VUE : Résultats ============================== */
 function vResults() {
-  const f = S.ui.results; const classes = activeClasses();
-  return pageHead('Résultats et moyennes', 'Moyennes par matière et moyenne générale') + need(() => {
-    if (!classes.length) return empty('bar-chart', 'Aucune classe disponible', 'Aucune classe active n’est accessible avec vos droits.');
-    if (!f.cls) f.cls = String(classes[0].id);
-    const terms = (D.terms || []).filter((t) => { const c = classes.find((x) => String(x.id) === String(f.cls)); return !c || t.school_year_id === c.school_year_id; });
-    if (!terms.some((t) => String(t.id) === String(f.term))) f.term = terms[0] ? String(terms[0].id) : '';
-    return `<form class="ui-filters" data-results-form><select class="ui-input ui-filter-select" name="cls" aria-label="Classe">${classes.map((c) => `<option value="${c.id}" ${String(c.id) === f.cls ? 'selected' : ''}>${esc(classLabel(c))}</option>`).join('')}</select><select class="ui-input ui-filter-select" name="term" aria-label="Semestre">${terms.map((t) => `<option value="${t.id}" ${String(t.id) === f.term ? 'selected' : ''}>${esc(t.school_year)} · ${esc(t.name)}</option>`).join('')}</select><button class="ui-btn ui-btn--primary" type="submit">${icon('eye')}<span>Consulter</span></button></form><div id="list">${lResults()}</div>`;
+  const f = S.ui.results;
+  return pageHead('Résultats & Statistiques', 'Pilotage pédagogique basé sur les données réelles', `
+    ${btn('Exporter Excel', 'pilotage-excel', 'download', 'ghost')}
+    ${btn('Générer le rapport annuel', 'pilotage-pdf', 'file-text', 'primary')}
+  `) + need(() => {
+    const years = D.years || [];
+    if (!years.length) return empty('calendar-days', 'Aucune année scolaire', 'Créez une année scolaire pour consulter les résultats.');
+    if (!f.year) f.year = String((years.find((year) => year.is_current) || years[0]).id);
+    const yearClasses = (D.classes || []).filter((classRow) => String(classRow.school_year_id) === String(f.year));
+    const series = [...new Set(yearClasses.map((classRow) => classRow.level).filter(Boolean))];
+    return `<form class="ui-filters pilotage-filters" data-pilotage-form>
+      <select class="ui-input ui-filter-select" name="year" aria-label="Année scolaire">${years.map((year) => `<option value="${year.id}" ${String(year.id) === f.year ? 'selected' : ''}>${esc(year.label)}</option>`).join('')}</select>
+      <select class="ui-input ui-filter-select" name="period" aria-label="Période"><option value="annual" ${f.period === 'annual' ? 'selected' : ''}>Année complète</option><option value="semester1" ${f.period === 'semester1' ? 'selected' : ''}>Semestre 1</option><option value="semester2" ${f.period === 'semester2' ? 'selected' : ''}>Semestre 2</option></select>
+      <select class="ui-input ui-filter-select" name="cls" aria-label="Classe"><option value="">Toutes les classes</option>${yearClasses.map((classRow) => `<option value="${classRow.id}" ${String(classRow.id) === f.cls ? 'selected' : ''}>${esc(classRow.name)}</option>`).join('')}</select>
+      ${series.length ? `<select class="ui-input ui-filter-select" name="series" aria-label="Série"><option value="">Toutes les séries</option>${series.map((value) => `<option value="${esc(value)}" ${String(value) === f.series ? 'selected' : ''}>${esc(value)}</option>`).join('')}</select>` : ''}
+      <select class="ui-input ui-filter-select" name="threshold" aria-label="Seuil de moyenne"><option value="" ${!f.threshold ? 'selected' : ''}>Tous les seuils</option><option value="12" ${f.threshold === '12' ? 'selected' : ''}>À partir de 12/20</option><option value="14" ${f.threshold === '14' ? 'selected' : ''}>À partir de 14/20</option><option value="16" ${f.threshold === '16' ? 'selected' : ''}>À partir de 16/20</option></select>
+      <label class="ui-search pilotage-search">${icon('search')}<input type="search" name="search" value="${esc(f.search)}" placeholder="Rechercher un élève…" aria-label="Rechercher un élève"></label>
+      <select class="ui-input ui-filter-select" name="sort" aria-label="Ordre du classement"><option value="desc" ${f.sort === 'desc' ? 'selected' : ''}>Moyenne décroissante</option><option value="asc" ${f.sort === 'asc' ? 'selected' : ''}>Moyenne croissante</option></select>
+      <button class="ui-btn ui-btn--ghost" type="button" data-act="pilotage-reset">${icon('rotate-ccw')}<span>Réinitialiser</span></button>
+    </form><div id="list">${lResults()}</div>`;
   });
 }
 function lResults() {
   const f = S.ui.results; const r = f.data;
-  if (!r) return empty('bar-chart', 'Sélectionnez une classe et un semestre', 'Les moyennes s’afficheront ici.');
+  if (!r) return empty('bar-chart', 'Données prêtes', 'Les statistiques réelles s’affichent automatiquement.');
   if (r.loading) return skeleton(5);
   if (r.error) return empty('triangle-alert', 'Impossible de charger les résultats', r.error);
-  const done = r.results.filter((x) => x.general_average !== null).map((x) => Number(x.general_average));
-  const ranked = [...r.results].filter((x) => x.general_average !== null).sort((a, b) => b.general_average - a.general_average); const rank = new Map(ranked.map((x, i) => [x.enrollment_id, i + 1]));
-  const mean = done.length ? done.reduce((a, b) => a + b, 0) / done.length : null;
-  const pass = done.length ? Math.round((done.filter((n) => n >= 10).length / done.length) * 100) : null;
-  const kpi = [['Élèves', r.results.length], ['Moyennes complètes', `${done.length} / ${r.results.length}`], ['Moyenne de classe', mean === null ? '—' : mean.toFixed(2)], ['Meilleure moyenne', done.length ? Math.max(...done).toFixed(2) : '—'], ['Plus faible', done.length ? Math.min(...done).toFixed(2) : '—'], ['Taux de réussite (≥ 10)', pass === null ? '—' : `${pass} %`]];
-  const pg = paginate(r.results, f.page, 15); f.page = pg.page;
-  const tone = (n) => (n >= 14 ? 'green' : n >= 10 ? 'blue' : 'red');
-  return `<p class="ui-card-sub">${esc(r.class)} · ${esc(r.term)}</p><div class="ui-kpis">${kpi.map(([l, v]) => `<div class="ui-kpi"><span>${l}</span><strong>${esc(v)}</strong></div>`).join('')}</div>
-    <p class="ui-hint">Une moyenne générale n’est affichée que si toutes les matières affectées ont leurs notes complètes.</p>
-    ${r.results.length ? `<div class="ui-table-card"><div class="ui-scroll"><table class="ui-table ui-table--wide"><thead><tr><th>Rang</th><th>Élève</th>${r.subjects.map((s) => `<th title="Coefficient ${esc(s.coefficient)}">${esc(s.name)}<small> ×${esc(s.coefficient)}</small></th>`).join('')}<th>Moyenne générale</th></tr></thead><tbody>${pg.items.map((st) => `<tr><td>${rank.get(st.enrollment_id) || '—'}</td><td><strong>${esc(st.first_name)} ${esc(st.last_name)}</strong><small class="ui-block">${esc(st.matricule)}</small></td>${st.subjects.map((s) => `<td>${s.average === null ? '—' : Number(s.average).toFixed(2)}</td>`).join('')}<td>${st.general_average === null ? badge('Incomplet', 'orange') : badge(Number(st.general_average).toFixed(2), tone(Number(st.general_average)))}</td></tr>`).join('')}</tbody></table></div>${pager(pg, 'results')}</div>` : empty('graduation-cap', 'Aucun élève dans cette classe')}`;
+  if (r.empty) return empty('bar-chart', 'Aucun résultat disponible', 'Aucune donnée exploitable n’est disponible pour ces filtres.');
+  const s = r.stats;
+  const cards = [
+    ['graduation-cap','Élèves inscrits',s.total_enrolled,`${s.active_enrolled} actifs · ${s.inactive_enrolled} inactifs · ${s.archived_enrolled} archivés`],
+    ['circle-check','Moyenne ≥ 12',s.at_least_threshold,`${s.success_rate === null ? '—' : s.success_rate.toFixed(1) + ' %'} de réussite`],
+    ['triangle-alert','Moyenne < 12',s.below_threshold,`${s.unevaluated} élève(s) sans moyenne`],
+    ['activity','Moyenne générale',s.establishment_average === null ? '—' : s.establishment_average.toFixed(2),`${s.evaluated} moyenne(s) exploitable(s)`],
+    ['bar-chart','Meilleure moyenne',s.best_average === null ? '—' : s.best_average.toFixed(2),s.best_student ? `${s.best_student}${s.best_class ? ` · ${s.best_class}` : ''}` : 'Aucun résultat'],
+    ['school','Classes évaluées',s.evaluated_classes,`${r.classes.length} classe(s) concernée(s)`]
+  ];
+  const statsHtml = `<div class="ui-stats pilotage-stats">${cards.map(([ic,label,value,sub],i) => `<article class="ui-stat" style="--d:${i * 55}ms"><span class="ui-stat-ic">${icon(ic)}</span><span class="ui-stat-label">${esc(label)}</span><strong class="ui-stat-val">${esc(value)}</strong><span class="ui-stat-sub">${esc(sub)}</span></article>`).join('')}</div>`;
+  const colors = ['#15966A','#2456A6','#E9A23B','#DC5555'];
+  let cumulative = 0;
+  const stops = r.distribution.map((item,i) => { const start = cumulative; cumulative += s.evaluated ? item.count / s.evaluated * 360 : 0; return `${colors[i]} ${start}deg ${cumulative}deg`; }).join(', ');
+  const distributionHtml = `<section class="ui-card pilotage-card"><h2>Répartition des moyennes</h2><p class="ui-card-sub">${esc(r.year.label)} · ${esc(r.period === 'annual' ? 'Année complète' : r.period === 'semester1' ? 'Semestre 1' : 'Semestre 2')}</p><div class="pilotage-donut-wrap"><div class="pilotage-donut" style="--donut:${stops || '#EEF1F6 0deg 360deg'}"><span>${s.evaluated}<small>évalués</small></span></div><div class="pilotage-legend">${r.distribution.map((item,i) => { const pct = s.evaluated ? item.count / s.evaluated * 100 : 0; return `<div><i style="background:${colors[i]}"></i><span><strong>${esc(item.name)}</strong><small>${item.count} élève(s) · ${pct.toFixed(1)} %</small></span></div>`; }).join('')}</div></div></section>`;
+  const thresholdHtml = `<section class="ui-card pilotage-card"><h2>Répartition selon le seuil</h2><p class="ui-card-sub">Seuil retenu : ${r.threshold}/20</p><div class="pilotage-threshold">${[
+    {label:`≥ ${r.threshold}/20`,count:s.at_least_threshold,color:'#15966A'},
+    {label:`< ${r.threshold}/20`,count:s.below_threshold,color:'#DC5555'}
+  ].map((item) => { const pct = s.evaluated ? item.count / s.evaluated * 100 : 0; return `<div class="pilotage-threshold-row"><span>${esc(item.label)}</span><div><i style="width:${pct}%;background:${item.color}"></i></div><strong>${item.count}</strong></div>`; }).join('')}</div></section>`;
+  const rankingHtml = `<section class="ui-card pilotage-card"><h2>Classement général</h2><p class="ui-card-sub">${r.ranking_total} élève(s) correspondant aux filtres</p>${r.ranking.length ? `<div class="ui-table-card"><div class="ui-scroll"><table class="ui-table"><thead><tr><th>Rang</th><th>Élève</th><th>Classe</th><th>Série</th><th>Moyenne</th><th>Mention</th></tr></thead><tbody>${r.ranking.map((row) => `<tr class="${row.rank <= 3 ? 'pilotage-top-row' : ''}"><td><strong>${row.rank === null ? '—' : row.rank}</strong></td><td><strong>${esc(row.first_name)} ${esc(row.last_name)}</strong><small class="ui-block">${esc(row.matricule)}</small></td><td>${esc(row.class_name)}</td><td>${esc(row.series || '—')}</td><td>${row.general_average === null ? badge('Incomplet','orange') : badge(row.general_average.toFixed(2),row.general_average >= 12 ? 'green':'red')}</td><td>${esc(row.mention)}</td></tr>`).join('')}</tbody></table></div><div class="ui-pager"><span>Page ${r.page} / ${r.pages}</span><div><button type="button" class="ui-icon-btn" data-act="pilotage-page" data-page="${r.page - 1}" ${r.page <= 1 ? 'disabled' : ''}>${icon('chevron-left')}</button><button type="button" class="ui-icon-btn" data-act="pilotage-page" data-page="${r.page + 1}" ${r.page >= r.pages ? 'disabled' : ''}>${icon('chevron-right')}</button></div></div></div>` : empty('graduation-cap','Aucun élève trouvé','Modifiez les filtres pour élargir la recherche.')}</section>`;
+  const classHtml = `<section class="ui-card pilotage-card"><h2>Performances par classe</h2><p class="ui-card-sub">Effectifs, moyennes et taux de réussite réels</p>${r.classes.length ? `<div class="ui-scroll"><table class="ui-table"><thead><tr><th>Classe</th><th>Inscrits</th><th>Évalués</th><th>Moyenne</th><th>≥ ${r.threshold}</th><th>Taux</th><th>Premier</th></tr></thead><tbody>${r.classes.map((row) => `<tr><td><strong>${esc(row.name)}</strong></td><td>${row.enrolled}</td><td>${row.evaluated}</td><td>${row.average === null ? '—' : row.average.toFixed(2)}</td><td>${row.at_least_threshold}</td><td>${row.success_rate === null ? '—' : row.success_rate.toFixed(1) + ' %'}</td><td>${esc(row.first_student || '—')}</td></tr>`).join('')}</tbody></table></div>` : empty('school','Aucune classe évaluée')}</section>`;
+  const subjectHtml = `<section class="ui-card pilotage-card"><h2>Performances par matière</h2><p class="ui-card-sub">Calculées avec les coefficients réels des matières</p>${r.subjects.length ? `<div class="ui-scroll"><table class="ui-table"><thead><tr><th>Matière</th><th>Classes</th><th>Coef.</th><th>Moyenne</th><th>Meilleure</th><th>Plus faible</th><th>Évalués</th><th>&lt; ${r.threshold}</th></tr></thead><tbody>${r.subjects.map((row) => `<tr><td><strong>${esc(row.name)}</strong></td><td>${esc(row.classes.join(' · ') || '—')}</td><td>${row.coefficient}</td><td>${row.average === null ? '—' : row.average.toFixed(2)}</td><td>${row.best_average === null ? '—' : row.best_average.toFixed(2)}</td><td>${row.lowest_average === null ? '—' : row.lowest_average.toFixed(2)}</td><td>${row.evaluated}</td><td>${row.below_threshold}</td></tr>`).join('')}</tbody></table></div>` : empty('book-open','Aucune matière évaluée')}</section>`;
+  const supportHtml = `<section class="ui-card pilotage-card"><h2>Élèves à accompagner</h2><p class="ui-card-sub">Suivi pédagogique, sans sanction automatique</p>${r.support.length ? `<div class="ui-scroll"><table class="ui-table"><thead><tr><th>Élève</th><th>Classe</th><th>Moyenne</th><th>Niveau</th><th>Matières les plus faibles</th></tr></thead><tbody>${r.support.map((row) => `<tr><td><strong>${esc(row.first_name)} ${esc(row.last_name)}</strong></td><td>${esc(row.class_name)}</td><td>${row.general_average.toFixed(2)}</td><td>${badge(row.level,row.general_average < 8 ? 'red' : row.general_average < 10 ? 'orange':'blue')}</td><td>${esc(row.difficulties.map((subject) => `${subject.name} (${subject.average.toFixed(2)})`).join(' · ') || '—')}</td></tr>`).join('')}</tbody></table></div>` : empty('circle-check','Aucun élève sous le seuil de 12','Les résultats actuels ne nécessitent aucun accompagnement identifié.')}</section>`;
+  const evolutionHtml = r.evolution?.length ? `<section class="ui-card pilotage-card"><h2>Évolution des moyennes</h2><p class="ui-card-sub">Semestres réellement disponibles</p>${barChart(r.evolution.map((item) => ({label:item.label.replace('Semestre','S'),value:item.average === null ? 0 : Number(item.average.toFixed(2))})),{unit:'/20'})}</section>` : '';
+  return statsHtml + `<div class="ui-grid ui-grid--2">${distributionHtml}${thresholdHtml}</div>${evolutionHtml ? `<div class="ui-grid">${evolutionHtml}</div>` : ''}${rankingHtml}<div class="ui-grid ui-grid--2">${classHtml}${subjectHtml}</div>${supportHtml}`;
 }
 async function runResults() {
-  const f = S.ui.results; const form = document.querySelector('[data-results-form]'); if (form) { f.cls = form.cls.value; f.term = form.term.value; }
-  f.page = 1; f.data = { loading: true }; refreshList();
-  try { f.data = await api(`/api/admin/results?class_id=${encodeURIComponent(f.cls)}&term_id=${encodeURIComponent(f.term)}`); }
-  catch (e) { f.data = { error: e.message }; }
+  const f = S.ui.results; const form = document.querySelector('[data-pilotage-form]');
+  if (form) {
+    f.year = form.year.value; f.period = form.period.value; f.cls = form.cls.value;
+    f.series = form.series?.value || ''; f.threshold = form.threshold.value;
+    f.search = form.search.value; f.sort = form.sort.value;
+  }
+  f.page = 1; f.data = {loading:true}; refreshList();
+  try {
+    const params = new URLSearchParams();
+    if (f.year) params.set('year_id',f.year);
+    if (f.cls) params.set('class_id',f.cls);
+    if (f.period) params.set('period',f.period);
+    if (f.series) params.set('series',f.series);
+    if (f.threshold) params.set('threshold',f.threshold);
+    if (f.search) params.set('search',f.search);
+    if (f.sort) params.set('sort',f.sort);
+    params.set('page',String(f.page)); params.set('page_size','20');
+    f.data = await api(`/api/admin/pilotage?${params}`);
+  } catch (e) { f.data = {error:e.message}; }
   refreshList();
 }
 
@@ -593,6 +637,49 @@ function runSearch(value) {
 }
 
 /* ============================== Actions (délégation) ============================== */
+function pilotageParams(includePage = false) {
+  const f = S.ui.results; const params = new URLSearchParams();
+  if (f.year) params.set('year_id', f.year);
+  if (f.cls) params.set('class_id', f.cls);
+  if (f.period) params.set('period', f.period);
+  if (f.series) params.set('series', f.series);
+  if (f.threshold) params.set('threshold', f.threshold);
+  if (f.search) params.set('search', f.search);
+  if (f.sort) params.set('sort', f.sort);
+  if (includePage) { params.set('page', String(f.page)); params.set('page_size', '20'); }
+  return params;
+}
+function downloadPilotagePdf() {
+  const jsPDF = window.jspdf?.jsPDF;
+  if (!jsPDF) { toast('La génération PDF n’est pas disponible dans ce navigateur.', 'error'); return; }
+  if (!S.ui.results.data || S.ui.results.data.empty) { toast('Aucune donnée exploitable à exporter.', 'info'); return; }
+  const r = S.ui.results.data; const s = r.stats;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  let y = 18;
+  doc.setProperties({ title: `Rapport annuel SUNU MOYENNE ${r.year.label}` });
+  doc.setFont('helvetica','bold'); doc.setFontSize(16); doc.text('SUNU MOYENNE',18,y);
+  doc.setFontSize(11); doc.text(`Rapport pédagogique — ${r.year.label}`,18,y + 7);
+  y += 18;
+  doc.setFont('helvetica','normal'); doc.setFontSize(10);
+  const lines = [
+    `Période : ${r.period === 'annual' ? 'Année complète' : r.period === 'semester1' ? 'Semestre 1' : 'Semestre 2'}`,
+    `Élèves inscrits : ${s.total_enrolled}`,
+    `Élèves évalués : ${s.evaluated}`,
+    `Moyenne générale : ${s.establishment_average === null ? '-' : s.establishment_average.toFixed(2)}/20`,
+    `Taux de réussite : ${s.success_rate === null ? '-' : s.success_rate.toFixed(1) + '%'}`,
+    `Meilleure moyenne : ${s.best_average === null ? '-' : s.best_average.toFixed(2)}/20${s.best_student ? ' — ' + s.best_student : ''}`
+  ];
+  lines.forEach((line) => { doc.text(line,18,y); y += 7; });
+  y += 4;
+  doc.setFont('helvetica','bold'); doc.text('Classement général',18,y); y += 7; doc.setFont('helvetica','normal');
+  for (const row of r.ranking.slice(0,30)) {
+    if (y > 270) { doc.addPage(); y = 18; }
+    doc.text(`${row.rank ?? '-'} — ${row.first_name} ${row.last_name} — ${row.class_name} — ${row.general_average === null ? '-' : row.general_average.toFixed(2)}/20`,18,y);
+    y += 6;
+  }
+  doc.save(`rapport-pedagogique-${r.year.label}.pdf`);
+  toast('Rapport PDF généré.');
+}
 const ACT = {
   ...TT.acts,
   menu: (d, el) => { const m = el.closest('.ui-menu'); const open = !m.classList.contains('is-open'); closeMenus(); m.classList.toggle('is-open', open); },
@@ -610,6 +697,13 @@ const ACT = {
   'assign-new': () => assignForm(null), 'assign-edit': (d) => assignForm((D.assignments || []).find((a) => String(a.id) === String(d.id))),
   backup: downloadBackup,
   'search-go': (d) => { S.ui[d.key].q = d.q; S.ui[d.key].page = 1; $('search-results').classList.add('hidden'); $('global-search').value = ''; go(d.routeName); },
+  'pilotage-page': (d) => { const page = Number(d.page); if (page < 1) return; S.ui.results.page = page; runResults(); },
+  'pilotage-reset': () => { S.ui.results = {cls:'',term:'',data:null,page:1,year:'',period:'annual',series:'',threshold:'',search:'',sort:'desc'}; renderRoute(false); },
+  'pilotage-excel': () => {
+    if (!S.ui.results.data || S.ui.results.data.empty) { toast('Aucune donnée exploitable à exporter.', 'info'); return; }
+    window.location.assign(`/api/admin/pilotage/export?${pilotageParams(false)}`);
+  },
+  'pilotage-pdf': downloadPilotagePdf,
   'sb-collapse': () => { const c = document.body.classList.toggle('sb-collapsed'); try { localStorage.setItem('sm-sb', c ? '1' : '0'); } catch {} },
   'sb-open': () => document.body.classList.add('sb-open'), 'sb-close': () => document.body.classList.remove('sb-open'),
   pop: (d, el) => { const t = $(d.target); const open = t.classList.contains('hidden'); closePops(); t.classList.toggle('hidden', !open); el.setAttribute('aria-expanded', String(open)); }
@@ -633,9 +727,12 @@ document.addEventListener('input', (e) => {
   if (view === 'results') return; refreshList();
 });
 document.addEventListener('change', (e) => {
-  if (e.target.closest('[data-results-form]') && e.target.name === 'cls') { S.ui.results.cls = e.target.value; S.ui.results.term = ''; S.ui.results.data = null; renderRoute(false); }
+  if (e.target.closest('[data-pilotage-form]')) runResults();
 });
-document.addEventListener('submit', (e) => { if (e.target.matches('[data-results-form]')) { e.preventDefault(); runResults(); } });
+document.addEventListener('input', debounce((e) => {
+  if (e.target.closest?.('[data-pilotage-form]') && e.target.name === 'search') runResults();
+}, 300));
+document.addEventListener('submit', (e) => { if (e.target.matches('[data-pilotage-form]')) { e.preventDefault(); runResults(); } });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeMenus(); closePops(); $('search-results')?.classList.add('hidden'); document.body.classList.remove('sb-open'); } });
 $('global-search').addEventListener('input', debounce((e) => runSearch(e.target.value), 120));
 $('global-search').addEventListener('focus', (e) => runSearch(e.target.value));

@@ -286,6 +286,27 @@ button.ui-alert:hover { filter: brightness(.97); transform: translateX(2px); }
 .ui-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 14px; }
 .ui-kpi { padding: 14px 16px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
 .ui-kpi span { display: block; font-size: .74rem; font-weight: 600; color: var(--muted); } .ui-kpi strong { display: block; margin-top: 4px; font-size: 1.35rem; font-weight: 800; letter-spacing: -.02em; }
+.pilotage-filters { align-items: center; }
+.pilotage-filters .pilotage-search { flex: 1 1 220px; max-width: 300px; }
+.pilotage-stats { margin-bottom: 16px; }
+.pilotage-card { margin-top: 16px; }
+.pilotage-donut-wrap { display: flex; align-items: center; gap: clamp(20px, 5vw, 48px); min-height: 230px; }
+.pilotage-donut { width: 180px; aspect-ratio: 1; flex: none; display: grid; place-items: center; border-radius: 50%; background: conic-gradient(var(--donut)); animation: ui-pop .6s both; position: relative; }
+.pilotage-donut::after { content: ''; position: absolute; width: 112px; aspect-ratio: 1; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1px var(--line); }
+.pilotage-donut span { position: relative; z-index: 1; display: grid; text-align: center; font-size: 1.55rem; font-weight: 800; }
+.pilotage-donut small { margin-top: 2px; font-size: .68rem; font-weight: 600; color: var(--muted); }
+.pilotage-legend { display: grid; gap: 12px; flex: 1; }
+.pilotage-legend div { display: flex; align-items: center; gap: 10px; }
+.pilotage-legend i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.pilotage-legend strong,.pilotage-legend small { display: block; }
+.pilotage-legend strong { font-size: .82rem; }
+.pilotage-legend small { margin-top: 2px; color: var(--muted); }
+.pilotage-threshold { display: grid; gap: 18px; padding: 22px 4px 8px; }
+.pilotage-threshold-row { display: grid; grid-template-columns: 110px 1fr 44px; align-items: center; gap: 12px; }
+.pilotage-threshold-row > div { height: 13px; border-radius: 99px; background: #EEF1F6; overflow: hidden; }
+.pilotage-threshold-row i { display: block; height: 100%; border-radius: 99px; transform-origin: left; animation: ui-grow .7s both; }
+.pilotage-threshold-row strong { text-align: right; }
+.pilotage-top-row { background: linear-gradient(90deg, rgba(233,162,59,.08), transparent); }
 .ui-table--wide td, .ui-table--wide th { white-space: nowrap; }
 
 /* ---------- Journal ---------- */
@@ -341,6 +362,10 @@ button.ui-alert:hover { filter: brightness(.97); transform: translateX(2px); }
   .ui-row, .ui-kv--grid { grid-template-columns: 1fr; } .ui-check--pad { padding-top: 0; }
   .ui-perms > div { grid-template-columns: 1fr; gap: 6px; }
   .ui-filter-select { flex: 1 1 100%; }
+  .pilotage-filters .pilotage-search { max-width: none; flex-basis: 100%; }
+  .pilotage-donut-wrap { flex-direction: column; align-items: stretch; }
+  .pilotage-donut { width: 150px; align-self: center; }
+  .pilotage-threshold-row { grid-template-columns: 86px 1fr 38px; }
   .ui-btn { min-height: 46px; }
   .ui-icon-btn { width: 42px; height: 42px; }
   /* Tableaux → cartes */
