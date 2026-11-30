@@ -170,6 +170,9 @@ a.ui-stat:hover { transform: translateY(-2px); border-color: #C9D6EC; box-shadow
 .admin-student-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .admin-student-actions .prof-row-action { min-height: 34px; padding: 6px 10px; white-space: nowrap; }
 .prof-danger-text { color: #B93A3A !important; }
+.ui-danger-box { background: var(--red-soft); border: 1px solid rgba(194, 59, 59, 0.35); border-radius: 10px; padding: 12px 14px; color: #7a2323; font-size: 0.9rem; line-height: 1.45; margin-bottom: 14px; }
+.ui-danger-box p { margin: 6px 0 0; }
+.ui-danger-box ul { margin: 8px 0 0; padding-left: 18px; }
 @media (max-width: 900px) {
   .ui-table--student-actions .ui-td-act { width: auto; }
   .admin-student-actions { flex-wrap: wrap; }

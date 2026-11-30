@@ -15,6 +15,7 @@ import mysql from 'mysql2/promise';
 import { getDbSslConfig } from './db-ssl.js';
 import { isPublicStaticPath } from './security/static-policy.js';
 import { handleAdminTimetables, handleTeacherTimetables } from './backend/services/timetable.service.js';
+import { handleAdminDeletions } from './backend/services/admin-delete.service.js';
 import { calculateSubjectAverage, calculateGeneralAverage, parseGradeValue, isValidCoefficient } from './school-calculations.js';
 
 let mysqlInstance = null;
@@ -689,6 +690,7 @@ async function adminApi(req, res, url) {
   }
   const can = (permission) => user.permissions.includes(permission);
   if (await handleAdminTimetables({ req, res, url, db, user, can, json, readJsonBody, audit })) return;
+  if (await handleAdminDeletions({ req, res, url, db, user, can, json, readJsonBody, audit })) return;
   const patchMatch = url.pathname.match(/^\/api\/admin\/(classes|students|teachers|subjects)\/(\d+)$/);
   if (req.method === 'PATCH' && patchMatch) {
     const entity=patchMatch[1];const id=Number(patchMatch[2]);

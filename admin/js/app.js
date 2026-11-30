@@ -256,7 +256,7 @@ function lStudents() {
   if (q) rows = rows.filter((s) => norm(`${s.first_name} ${s.last_name} ${s.matricule}`).includes(q));
   const pg = paginate(rows, f.page); f.page = pg.page;
   if (!rows.length) return empty('graduation-cap', 'Aucun élève trouvé', (D.students || []).length ? 'Modifiez vos filtres ou votre recherche.' : 'Ajoutez le premier élève pour commencer.');
-  return `<div class="ui-table-card"><table class="ui-table ui-table--student-actions"><thead><tr><th>Élève</th><th>Classe</th><th>Année</th><th>Statut</th><th class="ui-th-act"><span class="sr-only">Actions</span></th></tr></thead><tbody>${pg.items.map((s) => `<tr><td data-label="Élève"><button type="button" class="ui-person" data-act="student-view" data-id="${s.id}"><span class="ui-avatar">${esc(initials(`${s.first_name} ${s.last_name}`))}</span><span><strong>${esc(s.first_name)} ${esc(s.last_name)}</strong><small>${esc(s.matricule)}</small></span></button></td><td data-label="Classe">${esc(s.class_name || '—')}</td><td data-label="Année">${esc(s.school_year || '—')}</td><td data-label="Statut">${statusBadge(s.is_active)}</td><td class="ui-td-act"><div class="admin-student-actions"><button type="button" class="ghost-button prof-row-action" data-act="student-bulletin" data-id="${s.id}">Voir le bulletin</button>${can('students.edit') ? `<button type="button" class="ghost-button prof-row-action" data-act="student-edit" data-id="${s.id}">Modifier</button>${s.is_active ? `<button type="button" class="ghost-button prof-row-action prof-danger-text" data-act="toggle" data-entity="students" data-next="false" data-name="${esc(`${s.first_name} ${s.last_name}`)}" data-id="${s.id}">Supprimer</button>` : ''}` : ''}</div></td></tr>`).join('')}</tbody></table>${pager(pg, 'students')}</div>`;
+  return `<div class="ui-table-card"><table class="ui-table ui-table--student-actions"><thead><tr><th>Élève</th><th>Classe</th><th>Année</th><th>Statut</th><th class="ui-th-act"><span class="sr-only">Actions</span></th></tr></thead><tbody>${pg.items.map((s) => `<tr><td data-label="Élève"><button type="button" class="ui-person" data-act="student-view" data-id="${s.id}"><span class="ui-avatar">${esc(initials(`${s.first_name} ${s.last_name}`))}</span><span><strong>${esc(s.first_name)} ${esc(s.last_name)}</strong><small>${esc(s.matricule)}</small></span></button></td><td data-label="Classe">${esc(s.class_name || '—')}</td><td data-label="Année">${esc(s.school_year || '—')}</td><td data-label="Statut">${statusBadge(s.is_active)}</td><td class="ui-td-act"><div class="admin-student-actions"><button type="button" class="ghost-button prof-row-action" data-act="student-bulletin" data-id="${s.id}">Voir le bulletin</button>${can('students.edit') ? `<button type="button" class="ghost-button prof-row-action" data-act="student-edit" data-id="${s.id}">Modifier</button>${s.is_active ? `<button type="button" class="ghost-button prof-row-action prof-danger-text" data-act="toggle" data-entity="students" data-next="false" data-name="${esc(`${s.first_name} ${s.last_name}`)}" data-id="${s.id}">Désactiver</button>` : ''}` : ''}${can('students.delete') ? `<button type="button" class="ghost-button prof-row-action prof-danger-text" data-act="del" data-entity="students" data-name="${esc(`${s.first_name} ${s.last_name}`)}" data-id="${s.id}">Supprimer définitivement</button>` : ''}</div></td></tr>`).join('')}</tbody></table>${pager(pg, 'students')}</div>`;
 }
 function lStudentsImport() {
   if (!S.loaded) return '';
@@ -335,6 +335,40 @@ async function toggleEntity({ entity, id, next, name }) {
   catch (e) { toast(e.message, 'error'); }
 }
 
+/* ---- Suppression définitive (irréversible) : aperçu de l'impact + confirmation par saisie ---- */
+const DELETE_WORD = 'SUPPRIMER';
+const DELETE_NOUN = { students: 'l’élève', teachers: 'le professeur', classes: 'la classe', subjects: 'la matière' };
+const countOf = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+function deleteImpactLines(entity, i) {
+  if (entity === 'students') return [`${countOf(i.enrollments, 'inscription', 'inscriptions')} et ${countOf(i.grades, 'note', 'notes')} de cet élève seront supprimées.`];
+  if (entity === 'teachers') return [
+    `${countOf(i.assignments, 'matière n’aura', 'matières n’auront')} plus de professeur (les matières et les notes saisies sont conservées).`,
+    `${countOf(i.class_access, 'accès à une classe sera retiré', 'accès à des classes seront retirés')} et ${countOf(i.activity_logs, 'entrée', 'entrées')} de son historique d’activité seront supprimées.`
+  ];
+  if (entity === 'classes') return [
+    `${countOf(i.enrollments, 'élève sera retiré', 'élèves seront retirés')} de la classe (les élèves eux-mêmes ne sont pas supprimés).`,
+    `${countOf(i.subjects, 'affectation de matière', 'affectations de matières')}, ${countOf(i.grades, 'note', 'notes')} et ${countOf(i.timetables, 'emploi du temps', 'emplois du temps')} seront supprimés.`
+  ];
+  return [`${countOf(i.assignments, 'affectation à une classe', 'affectations à des classes')} et ${countOf(i.grades, 'note', 'notes')} liées à cette matière seront supprimées.`];
+}
+async function deleteEntity({ entity, id, name }) {
+  let info;
+  try { info = await api(`/api/admin/${entity}/${encodeURIComponent(id)}/delete-impact`); }
+  catch (e) { toast(e.message, 'error'); return; }
+  const lines = deleteImpactLines(entity, info.impact || {}).map((l) => `<li>${esc(l)}</li>`).join('');
+  const m = formModal({
+    title: 'Supprimer définitivement', size: 'sm', submitLabel: 'Supprimer définitivement',
+    fields: `<div class="ui-danger-box"><strong>Cette action est irréversible.</strong><p>Vous allez supprimer ${esc(DELETE_NOUN[entity])} <strong>${esc(info.name || name)}</strong> de la base de données. Il n’existe aucun moyen de le restaurer.</p><ul>${lines}</ul></div>`
+      + field(`Pour confirmer, tapez ${DELETE_WORD}`, input('confirm', { required: true, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false' })),
+    onSubmit: async (fd, modalRef) => {
+      if (String(fd.get('confirm') || '').trim() !== DELETE_WORD) throw new Error(`Tapez exactement ${DELETE_WORD} pour confirmer.`);
+      await mutate(() => api(`/api/admin/${entity}/${encodeURIComponent(id)}`, { method: 'DELETE', body: JSON.stringify({ confirm: true }) }), 'Élément supprimé définitivement.');
+      modalRef.close();
+    }
+  });
+  m.el.querySelector('[data-submit]')?.classList.replace('ui-btn--primary', 'ui-btn--danger');
+}
+
 /* ============================== VUE : Professeurs ============================== */
 function vTeachers() {
   return pageHead('Professeurs', 'Comptes enseignants et accès', can('teachers.create') ? btn('Ajouter un professeur', 'teacher-new', 'plus') : '') + need(() => `${filterBar('teachers', [{ key: 'status', label: 'Statut', all: 'Tous les statuts', options: STATUS_OPTS }])}<div id="list">${lTeachers()}</div>`);
@@ -347,7 +381,7 @@ function lTeachers() {
   const pg = paginate(rows, f.page, 9); f.page = pg.page;
   if (!rows.length) return empty('presentation', 'Aucun professeur trouvé', (D.teachers || []).length ? 'Modifiez vos filtres ou votre recherche.' : 'Créez le premier compte professeur.');
   return `<div class="ui-cards">${pg.items.map((t, i) => { const n = (D.assignments || []).filter((a) => a.teacher_id === t.id).length;
-    return `<article class="ui-card ui-teacher ${t.is_active ? '' : 'is-off'}" style="--d:${i * 40}ms"><div class="ui-card-top"><button type="button" class="ui-person" data-act="teacher-view" data-id="${t.id}"><span class="ui-avatar ui-avatar--lg">${esc(initials(t.full_name))}</span><span><strong>${esc(t.full_name)}</strong><small>${esc(t.email)}</small></span></button>${menu([{ act: 'teacher-view', label: 'Voir les détails', icon: 'eye', data: { id: t.id } }, can('teachers.edit') && { act: 'teacher-edit', label: 'Modifier', icon: 'pencil', data: { id: t.id } }, can('teachers.edit') && { act: 'toggle', label: t.is_active ? 'Désactiver' : 'Réactiver', icon: t.is_active ? 'power' : 'rotate-ccw', danger: t.is_active, data: { entity: 'teachers', id: t.id, next: !t.is_active, name: t.full_name } }])}</div>
+    return `<article class="ui-card ui-teacher ${t.is_active ? '' : 'is-off'}" style="--d:${i * 40}ms"><div class="ui-card-top"><button type="button" class="ui-person" data-act="teacher-view" data-id="${t.id}"><span class="ui-avatar ui-avatar--lg">${esc(initials(t.full_name))}</span><span><strong>${esc(t.full_name)}</strong><small>${esc(t.email)}</small></span></button>${menu([{ act: 'teacher-view', label: 'Voir les détails', icon: 'eye', data: { id: t.id } }, can('teachers.edit') && { act: 'teacher-edit', label: 'Modifier', icon: 'pencil', data: { id: t.id } }, can('teachers.edit') && { act: 'toggle', label: t.is_active ? 'Désactiver' : 'Réactiver', icon: t.is_active ? 'power' : 'rotate-ccw', danger: t.is_active, data: { entity: 'teachers', id: t.id, next: !t.is_active, name: t.full_name } }, can('teachers.delete') && { act: 'del', label: 'Supprimer définitivement', icon: 'trash', danger: true, data: { entity: 'teachers', id: t.id, name: t.full_name } }])}</div>
       <div class="ui-tags">${statusBadge(t.is_active)}${t.must_change_password ? badge('Mot de passe à changer', 'orange') : ''}</div>
       <p class="ui-line">${icon('phone')}${esc(t.phone || 'Téléphone non renseigné')}</p><p class="ui-line">${icon('link')}${D.assignments ? `${n} affectation${n > 1 ? 's' : ''}` : '—'}</p></article>`; }).join('')}</div>${pager(pg, 'teachers')}`;
 }
@@ -389,7 +423,7 @@ function lClasses() {
   if (q) rows = rows.filter((c) => norm(`${c.name} ${c.level || ''}`).includes(q));
   const pg = paginate(rows, f.page, 9); f.page = pg.page;
   if (!rows.length) return empty('school', 'Aucune classe trouvée', (D.classes || []).length ? 'Modifiez vos filtres ou votre recherche.' : 'Créez la première classe.');
-  return `<div class="ui-cards">${pg.items.map((c, i) => `<article class="ui-card ui-class ${c.is_active ? '' : 'is-off'}" style="--d:${i * 40}ms"><div class="ui-card-top"><div><h2>${esc(c.name)}</h2><p class="ui-card-sub">${esc(c.level || 'Niveau non précisé')} · ${esc(c.school_year)}</p></div>${menu([can('classes.edit') && { act: 'class-edit', label: 'Modifier', icon: 'pencil', data: { id: c.id } }, can('students.view') && { act: 'class-students', label: 'Voir les élèves', icon: 'graduation-cap', data: { id: c.id } }, can('classes.edit') && { act: 'toggle', label: c.is_active ? 'Désactiver' : 'Réactiver', icon: c.is_active ? 'power' : 'rotate-ccw', danger: c.is_active, data: { entity: 'classes', id: c.id, next: !c.is_active, name: c.name } }])}</div>
+  return `<div class="ui-cards">${pg.items.map((c, i) => `<article class="ui-card ui-class ${c.is_active ? '' : 'is-off'}" style="--d:${i * 40}ms"><div class="ui-card-top"><div><h2>${esc(c.name)}</h2><p class="ui-card-sub">${esc(c.level || 'Niveau non précisé')} · ${esc(c.school_year)}</p></div>${menu([can('classes.edit') && { act: 'class-edit', label: 'Modifier', icon: 'pencil', data: { id: c.id } }, can('students.view') && { act: 'class-students', label: 'Voir les élèves', icon: 'graduation-cap', data: { id: c.id } }, can('classes.edit') && { act: 'toggle', label: c.is_active ? 'Désactiver' : 'Réactiver', icon: c.is_active ? 'power' : 'rotate-ccw', danger: c.is_active, data: { entity: 'classes', id: c.id, next: !c.is_active, name: c.name } }, can('classes.delete') && { act: 'del', label: 'Supprimer définitivement', icon: 'trash', danger: true, data: { entity: 'classes', id: c.id, name: c.name } }])}</div>
     <div class="ui-class-n"><strong>${esc(c.student_count)}</strong><span>élève${c.student_count > 1 ? 's' : ''}</span></div><div class="ui-card-foot">${statusBadge(c.is_active, 'Active', 'Inactive')}${can('students.view') ? btn('Élèves', 'class-students', 'chevron-right', 'ghost', `data-id="${c.id}"`) : ''}</div></article>`).join('')}</div>${pager(pg, 'classes')}`;
 }
 function classNew() {
@@ -416,7 +450,7 @@ function lSubjects() {
   if (!rows.length) return empty('book-open', 'Aucune matière trouvée', (D.subjects || []).length ? 'Modifiez vos filtres ou votre recherche.' : 'Créez la première matière.');
   return `<div class="ui-table-card"><table class="ui-table"><thead><tr><th>Matière</th><th>Coefficient</th><th>Affectations</th><th>Statut</th><th class="ui-th-act"><span class="sr-only">Actions</span></th></tr></thead><tbody>${pg.items.map((s) => {
     const as = (D.assignments || []).filter((a) => a.subject_id === s.id);
-    return `<tr><td data-label="Matière"><strong>${esc(s.name)}</strong></td><td data-label="Coefficient">${esc(s.coefficient)}</td><td data-label="Affectations">${D.assignments ? as.length : '—'}</td><td data-label="Statut">${statusBadge(s.is_active, 'Active', 'Inactive')}</td><td class="ui-td-act">${menu([can('subjects.edit') && { act: 'subject-edit', label: 'Modifier', icon: 'pencil', data: { id: s.id } }, can('subjects.edit') && { act: 'toggle', label: s.is_active ? 'Désactiver' : 'Réactiver', icon: s.is_active ? 'power' : 'rotate-ccw', danger: s.is_active, data: { entity: 'subjects', id: s.id, next: !s.is_active, name: s.name } }])}</td></tr>`; }).join('')}</tbody></table>${pager(pg, 'subjects')}</div>`;
+    return `<tr><td data-label="Matière"><strong>${esc(s.name)}</strong></td><td data-label="Coefficient">${esc(s.coefficient)}</td><td data-label="Affectations">${D.assignments ? as.length : '—'}</td><td data-label="Statut">${statusBadge(s.is_active, 'Active', 'Inactive')}</td><td class="ui-td-act">${menu([can('subjects.edit') && { act: 'subject-edit', label: 'Modifier', icon: 'pencil', data: { id: s.id } }, can('subjects.edit') && { act: 'toggle', label: s.is_active ? 'Désactiver' : 'Réactiver', icon: s.is_active ? 'power' : 'rotate-ccw', danger: s.is_active, data: { entity: 'subjects', id: s.id, next: !s.is_active, name: s.name } }, can('subjects.delete') && { act: 'del', label: 'Supprimer définitivement', icon: 'trash', danger: true, data: { entity: 'subjects', id: s.id, name: s.name } }])}</td></tr>`; }).join('')}</tbody></table>${pager(pg, 'subjects')}</div>`;
 }
 function subjectNew() {
   formModal({ title: 'Nouvelle matière', submitLabel: 'Créer la matière', fields: `${field('Nom de la matière', input('name', { required: true, maxlength: 100 }))}${field('Coefficient', input('coefficient', { type: 'number', min: 1, max: 8, step: 1, required: true }))}`,
@@ -583,6 +617,7 @@ const ACT = {
   logout: async () => { try { await api('/api/admin/logout', { method: 'POST', body: '{}' }); } finally { S.user = null; show('login'); setPasswordVisible(false); } },
   pw: () => { $('change-cancel').classList.remove('hidden'); show('change'); },
   toggle: (d) => toggleEntity(d),
+  del: (d) => deleteEntity(d),
   'year-new': yearNew, 'year-view': (d) => yearView(d.id),
   'student-new': studentNew, 'student-view': (d) => studentView(d.id), 'student-edit': (d) => studentEdit(d.id), 'student-bulletin': (d) => showAdminStudentBulletin(d.id),
   'teacher-new': teacherNew, 'teacher-view': (d) => teacherView(d.id), 'teacher-edit': (d) => teacherEdit(d.id),
