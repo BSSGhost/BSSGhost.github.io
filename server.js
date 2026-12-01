@@ -19,7 +19,7 @@ import { handleAdminDeletions } from './backend/services/admin-delete.service.js
 import { handleAdminSchoolYearUpdate } from './backend/services/school-year.service.js';
 import { getResultsPilotage } from './backend/services/results-pilotage.service.js';
 import { calculateSubjectAverage, calculateGeneralAverage, parseGradeValue, isValidCoefficient } from './school-calculations.js';
-import { generateTempPasswordData } from './backend/services/auth.service.js';
+import { generateTempPasswordData } from './backend/services/admin.service.js';
 import { init as initAdminAuth } from './backend/middleware/adminAuth.js';
 
 let mysqlInstance = null;
