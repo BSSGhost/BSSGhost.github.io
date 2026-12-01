@@ -292,7 +292,7 @@ export async function changePassword(adminId, oldPassword, newPassword) {
  * @param {number} length - Longueur du mot de passe (8 caractères minimum)
  * @returns {object} - { password: string, hash: string }
  */
-function generateTempPasswordData(length = 8) {
+async function generateTempPasswordData(length = 8) {
   const charset = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*';
   let password = '';
   for (let i = 0; i < length; i++) {

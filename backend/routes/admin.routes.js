@@ -200,7 +200,7 @@ router.post('/users/:id/reset-password', authenticate, principalOnly, async (req
     const db = req.pool;
     
     // Générer un nouveau mot de passe temporaire
-    const tempPasswordData = generateTempPasswordData(8);
+    const tempPasswordData = await generateTempPasswordData(8);
     const newTempPassword = tempPasswordData.password;
     const newTempPasswordHash = tempPasswordData.hash;
     
