@@ -149,7 +149,7 @@ function readCookie(req, name) {
  * @param {function} next - Fonction next Express
  * @returns {void}
  */
-export function adminAuthMiddleware(req, res, next) {
+export async function adminAuthMiddleware(req, res, next) {
   try {
     // Récupérer le token depuis le cookie admin_session
     // (Le serveur le définit via setAdminCookie lors de la connexion)
@@ -290,7 +290,7 @@ export function checkPermission(requiredPermission) {
 
       if (!hasPermission) {
         if (req.admin && req.admin.id) {
-          recordAuditAction(req, 'permission_denied', 'admin_action', req.admin.id, { requiredPermission, adminRole: admin.role });
+          await recordAuditAction(req, 'permission_denied', 'admin_action', req.admin.id, { requiredPermission, adminRole: admin.role });
         }
         return res.status(403).json({ error: 'permission_refusee', message: 'Vous n\'avez pas la permission requise' });
       }
@@ -342,48 +342,6 @@ export function getAdminPermissions() {
   return req.admin.permissions;
 }
 
-export default {
-  adminAuthMiddleware,
-  checkPermission,
-  checkRole,
-  getAdminPermissions
-};
-
-/**
- * Middleware de vérification de permission
- * Vérifie que l'administrateur connecté possède la permission requête
- * @param {string|string[]} requiredPermission - Nom de la permission ou tableau de permissions
- * @returns {function} - Middleware Express
- */
-export function permissionMiddleware(requiredPermission) {
-  return async function(req, res, next) {
-    try {
-      const admin = req.admin;
-      if (!admin || !admin.permissions) {
-        return json(res, 403, { error: 'permission_refusee', message: 'Permissions insuffisantes' });
-      }
-
-      const needed = Array.isArray(requiredPermission) ? requiredPermission : [requiredPermission];
-      const hasPermission = needed.some(perm => admin.permissions.includes(perm));
-
-      if (!hasPermission) {
-        // Enregistrer dans le journal d'activité
-        recordAuditAction(req, 'permission_denied', 'admin', admin.id, {
-          requiredPermission,
-          adminRole: admin.role
-        });
-
-        return json(res, 403, { error: 'permission_refusee', message: 'Vous n\'avez pas la permission requise' });
-      }
-
-      next();
-    } catch (error) {
-      console.error('Erreur middleware permission:', error);
-      return json(res, 500, { error: 'serveur_indisponible' });
-    }
-  };
-}
-
 /**
  * Enregistrement d'une action dans le journal d'activité
  * @param {object} req - Requête Express
@@ -426,5 +384,8 @@ export default {
   verifyToken,
   adminAuthMiddleware,
   permissionMiddleware,
-  recordAuditAction
+  recordAuditAction,
+  checkPermission,
+  checkRole,
+  getAdminPermissions
 };
