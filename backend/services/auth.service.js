@@ -33,6 +33,21 @@ function hashCode(token) {
 const SALT_ROUNDS = 12; // ou Argon2id selon la configuration
 
 /**
+ * Génération cryptographiquement sécurisée d'un mot de passe temporaire
+ * @param {number} length - Longueur du mot de passe (par défaut 8)
+ * @returns {string} - Mot de passe aléatoire
+ */
+export function generateTempPassword(length = 8) {
+  const charset = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*';
+  let password = '';
+  for (let i = 0; i < length; i++) {
+    const randomIndex = crypto.randomInt(0, charset.length);
+    password += charset[randomIndex];
+  }
+  return password;
+}
+
+/**
  * Hashage sécurisé du mot de passe
  * @param {string} plainPassword - Mot de passe en clair
  * @returns {Promise<string>} - Hash bcrypt/Argon2id
@@ -198,6 +213,34 @@ export function adminAuthMiddleware(req, res, next) {
           full_name: user.full_name
         }
       });
+    }
+
+    // Vérifier l'expiration du mot de passe temporaire (24 heures)
+    // Si must_change_password est toujours vrai et que le compte existe depuis plus de 24h,
+    // on considère que le mot de passe temporaire a expiré
+    if (user.must_change_password) {
+      const [admin] = await db.execute(
+        `SELECT created_at FROM admin_users WHERE id = ?`,
+        [user.id]
+      );
+      if (admin.length > 0) {
+        const createdAt = new Date(admin[0].created_at);
+        const now = new Date();
+        const hoursSinceCreation = (now.getTime() - createdAt.getTime()) / (1000 * 60 * 60);
+        if (hoursSinceCreation > 24) {
+          // Mot de passe temporaire expiré, forcer le changement
+          return res.status(403).json({
+            must_change_password: true,
+            password_expired: true,
+            user: {
+              id: user.id,
+              email: user.email,
+              full_name: user.full_name,
+              error_message: 'Le mot de passe temporaire a expiré (24h). Veuillez en demander un nouveau à l\'administrateur principal.'
+            }
+          });
+        }
+      }
     }
 
     // Récupérer les permissions

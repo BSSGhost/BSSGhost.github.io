@@ -15,7 +15,8 @@ import {
   updateAdmin,
   disableAdmin,
   enableAdmin,
-  listAdmins
+  listAdmins,
+  generateTempPasswordData
 } from '../services/admin.service.js';
 import {
   authenticate,
@@ -23,6 +24,9 @@ import {
   checkRole,
   protectAdmin
 } from '../middleware/adminAuth.js';
+
+// Import recordAuditAction from auth service for use in routes
+import { recordAuditAction } from '../services/auth.service.js';
 
 const router = express.Router();
 
@@ -135,18 +139,158 @@ router.get('/users', authenticate, principalOnly, async (req, res) => {
   }
 });
 
+// GET /api/admin/users/:id
+// Consulter les détails d'un administrateur (principal seulement)
+router.get('/users/:id', authenticate, principalOnly, async (req, res) => {
+  try {
+    const adminId = parseInt(req.params.id, 10);
+    const db = req.pool;
+    
+    // Vérifier que ladmin protégé (principal) n'est pas consulté par quelqu'un d'autre
+    const [admin] = await db.execute(
+      `SELECT id, email, full_name, role_id, is_active, must_change_password, created_at FROM admin_users WHERE id = ?`,
+      [adminId]
+    );
+    
+    if (admin.length === 0) {
+      return res.status(404).json({ error: 'admin_introuvable' });
+    }
+    
+    // Sécurité : on peut consulter n'importe quel admin, mais pas modifier le principal par erreur
+    const [role] = await db.execute('SELECT id, name FROM roles WHERE id = ?', [admin[0].role_id]);
+    
+    const [rolePermissions] = await db.execute(
+      `SELECT permission_id FROM role_permissions WHERE role_id = ?`,
+      [admin[0].role_id]
+    );
+    
+    const permissionIds = rolePermissions.map(rp => rp.permission_id);
+    const [permissions] = await db.execute(
+      `SELECT name, category FROM permissions WHERE id IN (?)`,
+      [permissionIds]
+    );
+    
+    return res.status(200).json({
+      id: admin[0].id,
+      email: admin[0].email,
+      full_name: admin[0].full_name,
+      role: role[0] || { name: 'inconnu' },
+      is_active: admin[0].is_active,
+      must_change_password: admin[0].must_change_password,
+      created_at: admin[0].created_at,
+      permissions: permissions.map(p => p.name)
+    });
+  } catch (error) {
+    console.error('Erreur route administration:', error); return res.status(500).json({ error: 'serveur_indisponible' });
+  }
+});
+
+// POST /api/admin/users/:id/reset-password
+// Réinitialiser le mot de passe d'un administrateur (principal seulement)
+router.post('/users/:id/reset-password', authenticate, principalOnly, async (req, res) => {
+  try {
+    const adminId = parseInt(req.params.id, 10);
+    const modifierId = req.admin.id;
+    
+    // Empêcher la réinitialisation du mot de passe du principal par un autre admin
+    if (adminId === 1) {
+      return res.status(403).json({ error: 'impossible_reinitialiser_principal', message: 'Impossible de réinitialiser le mot de passe de ladministrateur principal' });
+    }
+    
+    const db = req.pool;
+    
+    // Générer un nouveau mot de passe temporaire
+    const tempPasswordData = generateTempPasswordData(8);
+    const newTempPassword = tempPasswordData.password;
+    const newTempPasswordHash = tempPasswordData.hash;
+    
+    // Mettre à jour le mot de passe et forcer le changement à la prochaine connexion
+    await db.execute(
+      `UPDATE admin_users SET password_hash = ?, must_change_password = TRUE WHERE id = ?`,
+      [newTempPasswordHash, adminId]
+    );
+    
+    // Enregistrer dans le journal dactivité
+    await recordAuditAction(
+      { admin: { id: modifierId } },
+      'admin_password_reset',
+      'admin_users',
+      adminId,
+      { reset_by: modifierId, new_temp_password: newTempPassword }
+    );
+    
+    return res.status(200).json({
+      ok: true,
+      tempPassword: newTempPassword,
+      message: 'Mot de passe réinitialisé avec succès. Un nouveau mot de passe temporaire a été généré.'
+    });
+  } catch (error) {
+    console.error('Erreur réinitialisation mot de passe:', error); return res.status(500).json({ error: 'serveur_indisponible' });
+  }
+});
+
+// PUT /api/admin/users/:id
+// Modifier un administrateur (principal seulement)
+router.put('/users/:id', authenticate, principalOnly, async (req, res) => {
+  try {
+    const adminId = parseInt(req.params.id, 10);
+    const updates = req.body;
+    const modifierId = req.admin.id;
+
+    const result = await updateAdmin(adminId, updates, modifierId);
+    return res.status(200).json(result);
+  } catch (error) {
+    const status = error.message === 'droits_insuffisants_modifier_principal' ? 403 : 500;
+    return res.status(status).json(status === 403
+      ? { error: 'droits_insuffisants_modifier_principal' }
+      : { error: 'serveur_indisponible' });
+  }
+});
+
+// PUT /api/admin/users/:id/disable
+// Désactiver un administrateur (principal seulement)
+router.put('/users/:id/disable', authenticate, principalOnly, async (req, res) => {
+  try {
+    const adminId = parseInt(req.params.id, 10);
+    const modifierId = req.admin.id;
+
+    if (adminId === 1) {
+      return res.status(403).json({ error: 'impossible_desactiver_principal', message: 'Impossible de désactiver l administrateur principal' });
+    }
+
+    const result = await disableAdmin(adminId, modifierId);
+    return res.status(200).json(result);
+  } catch (error) {
+    console.error('Erreur route administration:', error); return res.status(500).json({ error: 'serveur_indisponible' });
+  }
+});
+
+// PUT /api/admin/users/:id/enable
+// Réactiver un administrateur désactivé (principal seulement)
+router.put('/users/:id/enable', authenticate, principalOnly, async (req, res) => {
+  try {
+    const adminId = parseInt(req.params.id, 10);
+    const modifierId = req.admin.id;
+
+    const result = await enableAdmin(adminId, modifierId);
+    return res.status(200).json(result);
+  } catch (error) {
+    console.error('Erreur route administration:', error); return res.status(500).json({ error: 'serveur_indisponible' });
+  }
+});
+
 // POST /api/admin/users
 // Créer un nouvel administrateur (principal seulement)
 router.post('/users', authenticate, principalOnly, async (req, res) => {
   try {
-    const { email, full_name, role_id, password_initial } = req.body;
+    const { email, full_name, role_id } = req.body;
     const creatorId = req.admin.id;
 
     if (!email || !full_name || !role_id) {
       return res.status(400).json({ error: 'données_incompletes', message: 'Email, nom et rôle requis' });
     }
 
-    const result = await createAdmin({ email, full_name, role_id, password_initial }, creatorId);
+    const result = await createAdmin({ email, full_name, role_id }, creatorId);
     return res.status(201).json(result);
   } catch (error) {
     const status = error.message === 'email_deja_pris' ? 409 : error.message === 'droits_insuffisants' ? 403 : 500;

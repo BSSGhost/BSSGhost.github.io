@@ -7,6 +7,7 @@
   - Paramètres de l'établissement
 */
 
+import crypto from 'crypto';
 import { hashPassword, comparePassword, generateToken, verifyToken, adminAuthMiddleware, permissionMiddleware, recordAuditAction } from './auth.service.js';
 import mysql from 'mysql2/promise';
 
@@ -287,6 +288,21 @@ export async function changePassword(adminId, oldPassword, newPassword) {
 }
 
 /**
+ * Générer un mot de passe temporaire cryptographiquement sécurisé
+ * @param {number} length - Longueur du mot de passe (8 caractères minimum)
+ * @returns {object} - { password: string, hash: string }
+ */
+function generateTempPasswordData(length = 8) {
+  const charset = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*';
+  let password = '';
+  for (let i = 0; i < length; i++) {
+    const randomIndex = crypto.randomInt(0, charset.length);
+    password += charset[randomIndex];
+  }
+  return { password, hash: await hashPassword(password) };
+}
+
+/**
  * Créer un nouvel administrateur (uniquement pour l'administrateur principal)
  * @param {object} adminData - Données de l'administrateur à créer
  * @param {number} creatorId - ID de l'administrateur créateur
@@ -320,13 +336,18 @@ export async function createAdmin(adminData, creatorId) {
     throw new Error('email_deja_pris');
   }
 
-  // Hashager le mot de passe
-  const passwordHash = await hashPassword(adminData.password_initial || 'LYNAQE123@');
+  // Générer un mot de passe temporaire cryptographiquement sécurisé
+  const tempPasswordData = generateTempPasswordData(8);
+  const tempPassword = tempPasswordData.password;
+  const tempPasswordHash = tempPasswordData.hash;
 
-  // Créer l'administrateur
+  // Hashager le mot de passe initial
+  const passwordHash = await hashPassword(adminData.password_initial || tempPassword);
+
+  // Créer l'administrateur avec mot de passe temporaire
   const [result] = await db.execute(
-    `INSERT INTO admin_users (email, full_name, password_hash, role_id, is_active, must_change_password)
-     VALUES (?, ?, ?, ?, TRUE, TRUE)`,
+    `INSERT INTO admin_users (email, full_name, password_hash, role_id, is_active, must_change_password, created_at)
+     VALUES (?, ?, ?, ?, TRUE, TRUE, NOW())`,
     [adminData.email, adminData.full_name, passwordHash, adminData.role_id]
   );
 
@@ -351,7 +372,8 @@ export async function createAdmin(adminData, creatorId) {
   return {
     ok: true,
     adminId: result.insertId,
-    message: 'Administrateur créé avec succès'
+    tempPassword,
+    message: 'Administrateur créé avec succès. Un mot de passe temporaire a été généré.'
   };
 }
 
@@ -553,5 +575,6 @@ export default {
   updateAdmin,
   disableAdmin,
   enableAdmin,
-  listAdmins
+  listAdmins,
+  generateTempPasswordData
 };

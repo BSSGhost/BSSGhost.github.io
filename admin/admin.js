@@ -366,6 +366,53 @@ function showAdminScreen() {
           </div>
         </div>
       </section>
+    `,
+    createAdmin: `
+      <section id="create-admin" class="admin-section">
+        <div class="admin-card">
+          <div class="admin-card-header">
+            <h3>Créer un nouvel administrateur</h3>
+          </div>
+          <div class="admin-card-content">
+            <form id="create-admin-form">
+              <div class="admin-form-group">
+                <label>Adresse e-mail</label>
+                <input type="email" id="new-admin-email" class="admin-input" required />
+              </div>
+              <div class="admin-form-group">
+                <label>Nom et prénom</label>
+                <input type="text" id="new-admin-fullname" class="admin-input" required />
+              </div>
+              <div class="admin-form-group">
+                <label>Rôle</label>
+                <select id="new-admin-role" class="admin-input">
+                  <option value="2">Administrateur pédagogique</option>
+                  <option value="1">Administrateur principal</option>
+                </select>
+              </div>
+              <div class="admin-form-group">
+                <label>Permissions</label>
+                <small>Sélectionner les permissions accordées</small>
+                <div id="new-admin-permissions" class="admin-permissions-checkboxes">
+                  <!-- Permissions chargées dynamiquement -->
+                </div>
+              </div>
+              <div class="admin-form-group">
+                <label>Mot de passe temporaire</label>
+                <input type="password" id="new-admin-temp-password" class="admin-input" readonly />
+                <button type="button" class="btn-small" id="generate-temp-password">Générer</button>
+              </div>
+              <div style="margin: 20px 0;">
+                <span id="temp-password-info" style="color: var(--primary-600); font-size: 0.875em; display: block; margin-top: 8px;">Un mot de passe de 8 caractères sera généré automatiquement.</span>
+              </div>
+            </form>
+          </div>
+          <div class="admin-card-footer">
+            <button type="submit" class="admin-btn-primary" form="create-admin-form">Créer</button>
+            <button type="button" class="admin-btn-secondary" onclick="closeCreateAdminForm()">Annuler</button>
+          </div>
+        </div>
+      </section>
     `
   };
 
@@ -436,16 +483,29 @@ function escapeAdminHtml(value) {
 function renderAdminUsersContent(data) {
   const users = Array.isArray(data?.users) ? data.users : [];
 
-  const rows = users.map(user => `
-    <tr>
-      <td>${escapeAdminHtml(user.full_name)}</td>
-      <td>${escapeAdminHtml(user.email)}</td>
-      <td>${escapeAdminHtml(user.role_name)}</td>
-      <td>${user.is_active ? 'Actif' : 'Inactif'}</td>
-      <td>${user.last_login ? escapeAdminHtml(new Date(user.last_login).toLocaleString('fr-FR')) : 'Jamais connecté'}</td>
-      <td>${user.must_change_password ? 'À modifier' : 'Configuré'}</td>
-    </tr>
-  `).join('');
+  const rows = users.map(user => {
+    const canEdit = user.id !== 1; // Ne pas permettre la modification du principal par les autres
+    const canReset = user.id !== 1; // Ne pas permettre la réinitialisation du mot de passe du principal
+    const canDisable = user.id !== 1 && user.is_active; // On ne peut pas désactiver le principal
+    
+    return `
+      <tr>
+        <td>${escapeAdminHtml(user.full_name)}</td>
+        <td>${escapeAdminHtml(user.email)}</td>
+        <td>${escapeAdminHtml(user.role_name)}</td>
+        <td>${user.is_active ? 'Actif' : 'Inactif'}</td>
+        <td>${user.last_login ? escapeAdminHtml(new Date(user.last_login).toLocaleString('fr-FR')) : 'Jamais connecté'}</td>
+        <td>${user.must_change_password ? 'À modifier' : 'Configuré'}</td>
+        <td>
+          ${!user.is_active ? '<span class="status-badge status-inactive">Désactivé</span>' : ''}
+          ${canEdit ? '<button class="action-btn edit" title="Modifier">✎</button>' : ''}
+          ${canReset ? '<button class="action-btn reset" title="Réinitialiser le mot de passe">🔄</button>' : ''}
+          ${canDisable ? '<button class="action-btn disable" title="Désactiver">🔓</button>' : ''}
+          ${user.id !== 1 ? '<button class="action-btn delete" title="Supprimer">🗑</button>' : ''}
+        </td>
+      </tr>
+    `;
+  }).join('');
 
   return `
     <div class="admin-card">
@@ -463,12 +523,62 @@ function renderAdminUsersContent(data) {
                 <th>Statut</th>
                 <th>Dernière connexion</th>
                 <th>Mot de passe</th>
+                <th style="width: 180px;">Actions</th>
               </tr>
             </thead>
             <tbody>
-              ${rows || '<tr><td colspan="6">Aucun administrateur trouvé.</td></tr>'}
+              ${rows || '<tr><td colspan="7">Aucun administrateur trouvé.</td></tr>'}
             </tbody>
           </table>
+        </div>
+      </div>
+    </div>
+  `;
+}
+function renderCreateAdminContent(data) {
+  return `
+    <div class="admin-card">
+      <div class="admin-card-header">
+        <h3>Créer un nouvel administrateur</h3>
+      </div>
+      <div class="admin-card-content">
+        <div class="admin-table-wrapper">
+          <form id="create-admin-form" onsubmit="handleCreateAdminSubmit(event)">
+            <div class="admin-form-group">
+              <label>Adresse e-mail</label>
+              <input type="email" id="new-admin-email" class="admin-input" required />
+            </div>
+            <div class="admin-form-group">
+              <label>Nom et prénom</label>
+              <input type="text" id="new-admin-fullname" class="admin-input" required />
+            </div>
+            <div class="admin-form-group">
+              <label>Rôle</label>
+              <select id="new-admin-role" class="admin-input">
+                <option value="2">Administrateur pédagogique</option>
+                <option value="1">Administrateur principal</option>
+              </select>
+            </div>
+            <div class="admin-form-group">
+              <label>Permissions</label>
+              <small>Sélectionner les permissions accordées</small>
+              <div id="new-admin-permissions" class="admin-permissions-checkboxes">
+                <!-- Permissions chargées dynamiquement -->
+              </div>
+            </div>
+            <div class="admin-form-group">
+              <label>Mot de passe temporaire</label>
+              <input type="password" id="new-admin-temp-password" class="admin-input" readonly />
+              <button type="button" class="btn-small" id="generate-temp-password">Générer</button>
+            </div>
+            <div style="margin: 10px 0; font-size: 0.875em; color: var(--primary-600);">
+              Un mot de passe de 8 caractères sera généré automatiquement.
+            </div>
+          </form>
+        </div>
+        <div class="admin-card-footer">
+          <button type="submit" class="admin-btn-primary">Créer</button>
+          <button type="button" class="admin-btn-secondary" onclick="closeCreateAdminForm()">Annuler</button>
         </div>
       </div>
     </div>
@@ -482,7 +592,8 @@ function renderSectionContent(sectionId, data) {
     dashboard: renderDashboardContent,
     students: renderStudentsContent,
     classes: renderClassesContent,
-    'admin-users': renderAdminUsersContent
+    'admin-users': renderAdminUsersContent,
+    'create-admin': renderCreateAdminContent
   };
 
   const renderer = sectionMap[sectionId];
@@ -792,6 +903,94 @@ async function handleChangePasswordSubmit(event) {
     submitBtn.textContent = originalText;
   }
 }
+/*
+ * Fermer le formulaire de création d administrateur
+ */
+function closeCreateAdminForm() {
+  const wrapper = document.getElementById('admin-wrapper');
+  if (!wrapper) return;
+  
+  // Recharger la section précédente ou le tableau de bord
+  const currentSection = window.location.hash.replace('#', '') || 'dashboard';
+  loadSectionData(currentSection);
+  showAdminScreen();
+}
+
+/*
+ * Générer un mot de passe temporaire
+ */
+function generateTempPassword() {
+  const charset = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*';
+  let password = '';
+  for (let i = 0; i < 8; i++) {
+    const randomIndex = Math.floor(Math.random() * charset.length);
+    password += charset[randomIndex];
+  }
+  document.getElementById('new-admin-temp-password').value = password;
+}
+
+/*
+ * Gérer la soumission du formulaire de création d administrateur
+ */
+async function handleCreateAdminSubmit(event) {
+  event.preventDefault();
+  
+  const email = document.getElementById('new-admin-email').value.trim();
+  const fullName = document.getElementById('new-admin-fullname').value.trim();
+  const roleId = Number(document.getElementById('new-admin-role').value);
+  
+  if (!email || !fullName) {
+    showError('Veuillez remplir tous les champs requis.');
+    return;
+  }
+  
+  // Récupérer les permissions sélectionnées
+  const permissionInputs = document.querySelectorAll('#new-admin-permissions input:checked');
+  const permissionIds = Array.from(permissionInputs).map(input => input.value);
+  
+  const submitBtn = event.target.querySelector('button[type="submit"]');
+  const originalText = submitBtn.textContent;
+  
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Création en cours...';
+  
+  try {
+    const response = await fetch('/api/admin/users', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ email, full_name: fullName, role_id: roleId })
+    });
+    
+    const data = await response.json();
+    
+    if (!response.ok || !data.ok) {
+      showError('Erreur lors de la création : ' + (data.error || 'Erreur inconnue'));
+      return;
+    }
+    
+    // Afficher le mot de passe temporaire
+    const tempPassword = data.tempPassword;
+    document.getElementById('new-admin-temp-password').value = tempPassword;
+    showError('Administrateur créé avec succès. Mot de passe temporaire : ' + tempPassword + ' (à copier et à transmettre sécurisément)');
+    
+    // Fermer le formulaire et rafraîchir la liste
+    closeCreateAdminForm();
+    
+    // Recharger la liste des administrateurs
+    loadSectionData('admin-users');
+    
+  } catch (error) {
+    console.error('Erreur création administrateur :', error);
+    showError('Erreur serveur lors de la création.');
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = originalText;
+  }
+}
+
 /*
  * Déconnexion de l'administrateur
  */

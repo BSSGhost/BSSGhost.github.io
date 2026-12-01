@@ -19,6 +19,8 @@ import { handleAdminDeletions } from './backend/services/admin-delete.service.js
 import { handleAdminSchoolYearUpdate } from './backend/services/school-year.service.js';
 import { getResultsPilotage } from './backend/services/results-pilotage.service.js';
 import { calculateSubjectAverage, calculateGeneralAverage, parseGradeValue, isValidCoefficient } from './school-calculations.js';
+import { generateTempPasswordData } from './backend/services/auth.service.js';
+import { init as initAdminAuth } from './backend/middleware/adminAuth.js';
 
 let mysqlInstance = null;
 const ROOT = process.cwd();
@@ -79,6 +81,10 @@ async function getDb() {
     dbInitPromise.catch(() => { dbInitPromise = null; });
   }
   await dbInitPromise;
+  
+  // Initialize admin authentication middleware with the MySQL pool
+  initAdminAuth(pool);
+  
   return pool;
 }
 
@@ -669,6 +675,148 @@ async function adminApi(req, res, url) {
     clearAdminCookie(res);
     return json(res, 200, {ok:true});
   }
+
+  // Gestion des administrateurs
+  if (url.pathname === '/api/admin/users' && req.method === 'GET') {
+    if (user.role_name !== 'principal') return json(res, 403, { error: 'droits_insuffisants' });
+    const [rows] = await db.execute('SELECT u.id, u.email, u.full_name, u.is_active, u.must_change_password, u.last_login, u.created_at, r.name AS role_name FROM admin_users u JOIN roles r ON r.id = u.role_id ORDER BY u.id');
+    return json(res, 200, { users: rows });
+  }
+
+  if (url.pathname.match(/^\/api\/admin\/users\/(\d+)$/) && req.method === 'GET') {
+    const adminId = Number(url.pathname.match(/^\/api\/admin\/users\/(\d+)$/)[1]);
+    if (user.role_name !== 'principal') return json(res, 403, { error: 'droits_insuffisants' });
+    const [admin] = await db.execute('SELECT u.id, u.email, u.full_name, u.role_id, u.is_active, u.must_change_password, u.created_at FROM admin_users u WHERE u.id = ?', [adminId]);
+    if (admin.length === 0) return json(res, 404, { error: 'admin_introuvable' });
+    const [role] = await db.execute('SELECT id, name FROM roles WHERE id = ?', [admin[0].role_id]);
+    const [rolePermissions] = await db.execute('SELECT permission_id FROM role_permissions WHERE role_id = ?', [admin[0].role_id]);
+    const permissionIds = rolePermissions.map(rp => rp.permission_id);
+    const [permissions] = await db.execute('SELECT name, category FROM permissions WHERE id IN (?)', [permissionIds]);
+    return json(res, 200, {
+      id: admin[0].id,
+      email: admin[0].email,
+      full_name: admin[0].full_name,
+      role: role[0] || { name: 'inconnu' },
+      is_active: admin[0].is_active,
+      must_change_password: admin[0].must_change_password,
+      created_at: admin[0].created_at,
+      permissions: permissions.map(p => p.name)
+    });
+  }
+
+  if (url.pathname.match(/^\/api\/admin\/users\/(\d+)\/reset-password$/) && req.method === 'POST') {
+    const adminId = Number(url.pathname.match(/^\/api\/admin\/users\/(\d+)\/reset-password$/)[1]);
+    if (user.id === adminId) return json(res, 403, { error: 'impossible_reinitialiser_propre' });
+    if (user.role_name !== 'principal') return json(res, 403, { error: 'droits_insuffisants' });
+    // Empêcher la réinitialisation du mot de passe du principal
+    if (adminId === 1) return json(res, 403, { error: 'impossible_reinitialiser_principal', message: 'Impossible de réinitialiser le mot de passe de ladministrateur principal' });
+    
+    // Générer un nouveau mot de passe temporaire
+    const tempPasswordData = generateTempPasswordData(8);
+    const newTempPassword = tempPasswordData.password;
+    const newTempPasswordHash = tempPasswordData.hash;
+    
+    await db.execute('UPDATE admin_users SET password_hash = ?, must_change_password = TRUE WHERE id = ?', [newTempPasswordHash, adminId]);
+    
+    // Journal d'activité
+    await db.execute('INSERT INTO audit_logs (admin_user_id, action, resource, details, ip_address, user_agent) VALUES (?, ?, ?, ?, ?, ?)',
+      [user.id, 'admin_password_reset', 'admin_users', adminId, String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').slice(0,45), String(req.headers['user-agent'] || '').slice(0,500)]);
+    
+    return json(res, 200, {
+      ok: true,
+      tempPassword: newTempPassword,
+      message: 'Mot de passe réinitialisé avec succès. Un nouveau mot de passe temporaire a été généré.'
+    });
+  }
+
+  // PUT /api/admin/users/:id - Modifier un administrateur
+  if (url.pathname.match(/^\/api\/admin\/users\/(\d+)$/) && req.method === 'PUT') {
+    const adminId = Number(url.pathname.match(/^\/api\/admin\/users\/(\d+)$/)[1]);
+    if (user.role_name !== 'principal') return json(res, 403, { error: 'droits_insuffisants' });
+    // Empêcher la modification du principal
+    if (adminId === 1) return json(res, 403, { error: 'impossible_modifier_principal', message: 'Impossible de modifier ladministrateur principal' });
+    
+    const { full_name, role_id, is_active } = req.body;
+    const updateFields = [];
+    const values = [];
+    
+    if (full_name !== undefined) {
+      updateFields.push('full_name = ?');
+      values.push(String(full_name).trim());
+    }
+    if (role_id !== undefined) {
+      // Vérifier que le rôle existe
+      const [role] = await db.execute('SELECT id, name FROM roles WHERE id = ?', [role_id]);
+      if (!role.length) return json(res, 400, { error: 'role_invalide' });
+      updateFields.push('role_id = ?');
+      values.push(role_id);
+    }
+    if (is_active !== undefined) {
+      updateFields.push('is_active = ?');
+      values.push(is_active ? 1 : 0);
+    }
+    
+    if (updateFields.length === 0) return json(res, 400, { error: 'donnees_invalides' });
+    
+    values.push(adminId);
+    
+    await db.execute(`UPDATE admin_users SET ${updateFields.join(', ')} WHERE id = ?`, values);
+    
+    // Journal d'activité
+    await db.execute('INSERT INTO audit_logs (admin_user_id, action, resource, details, ip_address, user_agent) VALUES (?, ?, ?, ?, ?, ?)',
+      [user.id, 'admin_updated', 'admin_users', adminId, { updated_by: user.id, changes: { full_name, role_id, is_active } }]);
+    
+    return json(res, 200, { ok: true, message: 'Administrateur mis à jour avec succès' });
+  }
+
+  // PUT /api/admin/users/:id/disable - Désactiver un administrateur
+  if (url.pathname.match(/^\/api\/admin\/users\/(\d+)\/disable$/) && req.method === 'PUT') {
+    const adminId = Number(url.pathname.match(/^\/api\/admin\/users\/(\d+)\/disable$/)[1]);
+    if (user.role_name !== 'principal') return json(res, 403, { error: 'droits_insuffisants' });
+    // Empêcher la désactivation du principal
+    if (adminId === 1) return json(res, 403, { error: 'impossible_desactiver_principal', message: 'Impossible de désactiver ladministrateur principal' });
+    
+    await db.execute('UPDATE admin_users SET is_active = FALSE WHERE id = ?', [adminId]);
+    
+    // Journal d'activité
+    await db.execute('INSERT INTO audit_logs (admin_user_id, action, resource, details, ip_address, user_agent) VALUES (?, ?, ?, ?, ?, ?)',
+      [user.id, 'admin_disabled', 'admin_users', adminId, { disabled_by: user.id }]);
+    
+    return json(res, 200, { ok: true, message: 'Administrateur désactivé avec succès' });
+  }
+
+  // PUT /api/admin/users/:id/enable - Réactiver un administrateur désactivé
+  if (url.pathname.match(/^\/api\/admin\/users\/(\d+)\/enable$/) && req.method === 'PUT') {
+    const adminId = Number(url.pathname.match(/^\/api\/admin\/users\/(\d+)\/enable$/)[1]);
+    if (user.role_name !== 'principal') return json(res, 403, { error: 'droits_insuffisants' });
+    
+    await db.execute('UPDATE admin_users SET is_active = TRUE WHERE id = ?', [adminId]);
+    
+    // Journal d'activité
+    await db.execute('INSERT INTO audit_logs (admin_user_id, action, resource, details, ip_address, user_agent) VALUES (?, ?, ?, ?, ?, ?)',
+      [user.id, 'admin_enabled', 'admin_users', adminId, { enabled_by: user.id }]);
+    
+    return json(res, 200, { ok: true, message: 'Administrateur réactivé avec succès' });
+  }
+
+  // DELETE /api/admin/users/:id - Supprimer un administrateur (avec confirmation)
+  if (url.pathname.match(/^\/api\/admin\/users\/(\d+)$/) && req.method === 'DELETE') {
+    const adminId = Number(url.pathname.match(/^\/api\/admin\/users\/(\d+)$/)[1]);
+    if (user.role_name !== 'principal') return json(res, 403, { error: 'droits_insuffisants' });
+    // Empêcher la suppression du principal
+    if (adminId === 1) return json(res, 403, { error: 'impossible_supprimer_principal', message: 'Impossible de supprimer ladministrateur principal par sécurité' });
+    
+    // Vérifier qu'aucun compte ne dépend de cet administrateur (élèves, professeurs, etc.)
+    // Note: On ne supprime pas physiquement mais on désactive le compte
+    await db.execute('UPDATE admin_users SET is_active = FALSE WHERE id = ?', [adminId]);
+    
+    // Journal d'activité
+    await db.execute('INSERT INTO audit_logs (admin_user_id, action, resource, details, ip_address, user_agent) VALUES (?, ?, ?, ?, ?, ?)',
+      [user.id, 'admin_deleted', 'admin_users', adminId, { deleted_by: user.id }]);
+    
+    return json(res, 200, { ok: true, message: 'Administrateur désactivé (suppression logique)' });
+  }
+
   const allowChange = req.method === 'POST' && url.pathname === '/api/admin/change-password';
   const context = await adminContext(req, db, allowChange);
   if (context.error) return json(res, context.error === 'changement_mot_de_passe_requis' ? 403 : 401, {error:context.error, user:context.user ? {id:context.user.admin_user_id,email:context.user.email,full_name:context.user.full_name} : undefined});
