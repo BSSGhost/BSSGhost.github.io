@@ -332,6 +332,38 @@ export function checkRole(allowedRoles) {
 }
 
 /**
+ * Middleware de vérification de permission
+ * Vérifie que ladmin connecté possède la permission requête
+ * @param {string|string[]} requiredPermission - Nom de la permission ou tableau de permissions
+ * @returns {function} - Middleware Express
+ */
+export function permissionMiddleware(requiredPermission) {
+  return async function(req, res, next) {
+    try {
+      const admin = req.admin;
+      if (!admin || !admin.permissions) {
+        return res.status(403).json({ error: 'permission_refusee', message: 'Permissions insuffisantes' });
+      }
+
+      const needed = Array.isArray(requiredPermission) ? requiredPermission : [requiredPermission];
+      const hasPermission = needed.some(perm => admin.permissions.includes(perm));
+
+      if (!hasPermission) {
+        if (req.admin && req.admin.id) {
+          await recordAuditAction(req, 'permission_denied', 'admin_action', req.admin.id, { requiredPermission, adminRole: admin.role });
+        }
+        return res.status(403).json({ error: 'permission_refusee', message: 'Vous n\'avez pas la permission requise' });
+      }
+
+      next();
+    } catch (error) {
+      console.error('Erreur middleware permission:', error);
+      return res.status(500).json({ error: 'serveur_indisponible' });
+    }
+  };
+}
+
+/**
  * Obtenir les permissions de ladmin connecté
  * @returns {Promise<Array<string>>} - Liste des noms de permissions
  */
