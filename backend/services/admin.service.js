@@ -578,3 +578,8 @@ export default {
   listAdmins,
   generateTempPasswordData
 };
+
+/**
+ * Export nommé pour permettre l'import avec accolades
+ */
+export { generateTempPasswordData };
