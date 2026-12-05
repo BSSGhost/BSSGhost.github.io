@@ -633,6 +633,8 @@ async function adminApi(req, res, url) {
     return json(res, 403, { error: 'origine_refusee' });
   }
   const db = await getDb();
+
+  // 1. Traitement de /api/admin/login (définit user directement)
   if (req.method === 'POST' && url.pathname === '/api/admin/login') {
     const body = await readJsonBody(req);
     const email = String(body.email || '').trim().toLowerCase();
@@ -650,7 +652,7 @@ async function adminApi(req, res, url) {
     const attempt = loginFailures.get(key);
     if (attempt && attempt.blockedUntil > Date.now()) return json(res, 429, {error:'trop_de_tentatives', message:'Réessayez dans 15 minutes.'});
     const [users] = await db.execute('SELECT id,email,full_name,password_hash,role_id,is_active,must_change_password FROM admin_users WHERE LOWER(email)=? LIMIT 1', [email]);
-    const user = users[0];
+    user = users[0];
     const valid = Boolean(user && user.is_active && await passwordMatches(password, user.password_hash));
     if (!valid) {
       const next = attempt && attempt.blockedUntil <= Date.now() ? {count:0} : (attempt || {count:0});
@@ -675,6 +677,16 @@ async function adminApi(req, res, url) {
     clearAdminCookie(res);
     return json(res, 200, {ok:true});
   }
+
+  // 3. Récupération du contexte d'authentification (identification de l'utilisateur connecté)
+  const allowChange = req.method === 'POST' && url.pathname === '/api/admin/change-password';
+  const context = await adminContext(req, db, allowChange);
+  if (context.error) {
+    return json(res, context.error === 'changement_mot_de_passe_requis' ? 403 : 401, {error:context.error});
+  }
+  user = context.user;
+
+  // 4. Routes protégées — toutes utilisent maintenant le même objet user authentifié
 
   // Gestion des administrateurs
   if (url.pathname === '/api/admin/users' && req.method === 'GET') {
@@ -817,11 +829,14 @@ async function adminApi(req, res, url) {
     return json(res, 200, { ok: true, message: 'Administrateur désactivé (suppression logique)' });
   }
 
-  const allowChange = req.method === 'POST' && url.pathname === '/api/admin/change-password';
-  const context = await adminContext(req, db, allowChange);
-  if (context.error) return json(res, context.error === 'changement_mot_de_passe_requis' ? 403 : 401, {error:context.error, user:context.user ? {id:context.user.admin_user_id,email:context.user.email,full_name:context.user.full_name} : undefined});
-  const user = context.user;
-  if (req.method === 'GET' && url.pathname === '/api/admin/me') return json(res, 200, {ok:true,user});
+  // allowChange already set above from the early check
+  if (context.error) {
+    return json(res, context.error === 'changement_mot_de_passe_requis' ? 403 : 401, {error:context.error});
+  }
+  user = context.user;
+  if (req.method === 'GET' && url.pathname === '/api/admin/me') {
+    return json(res, 200, {ok:true,user});
+  }
   if (allowChange) {
     const body = await readJsonBody(req);
     const oldPassword = String(body.oldPassword || '');
