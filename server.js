@@ -16,6 +16,7 @@ import { getDbSslConfig } from './db-ssl.js';
 import { isPublicStaticPath } from './security/static-policy.js';
 import { handleAdminTimetables, handleTeacherTimetables } from './backend/services/timetable.service.js';
 import { handleAdminDeletions } from './backend/services/admin-delete.service.js';
+import { handleAdminCreate, creatableRoles } from './backend/services/admin-create.service.js';
 import { handleAdminSchoolYearUpdate } from './backend/services/school-year.service.js';
 import { getResultsPilotage } from './backend/services/results-pilotage.service.js';
 import { calculateSubjectAverage, calculateGeneralAverage, parseGradeValue, isValidCoefficient } from './school-calculations.js';
@@ -688,11 +689,14 @@ async function adminApi(req, res, url) {
 
   // 4. Routes protégées — toutes utilisent maintenant le même objet user authentifié
 
+  // Création d'un administrateur (principal uniquement — contrôles complets dans le service)
+  if (await handleAdminCreate({ req, res, url, db, user, json, readJsonBody, audit, passwordHash })) return;
+
   // Gestion des administrateurs
   if (url.pathname === '/api/admin/users' && req.method === 'GET') {
     if (user.role_name !== 'principal') return json(res, 403, { error: 'droits_insuffisants' });
     const [rows] = await db.execute('SELECT u.id, u.email, u.full_name, u.is_active, u.must_change_password, u.last_login, u.created_at, r.name AS role_name FROM admin_users u JOIN roles r ON r.id = u.role_id ORDER BY u.id');
-    return json(res, 200, { users: rows });
+    return json(res, 200, { users: rows, creatable_roles: creatableRoles() });
   }
 
   if (url.pathname.match(/^\/api\/admin\/users\/(\d+)$/) && req.method === 'GET') {
@@ -1139,7 +1143,7 @@ async function adminApi(req, res, url) {
   if (req.method === 'GET' && url.pathname === '/api/admin/users') {
     if (user.role_name !== 'principal') return json(res,403,{error:'droits_insuffisants'});
     const [rows] = await db.execute('SELECT u.id,u.email,u.full_name,u.is_active,u.must_change_password,u.last_login,u.created_at,r.name AS role_name FROM admin_users u JOIN roles r ON r.id=u.role_id ORDER BY u.id');
-    return json(res,200,{users:rows});
+    return json(res,200,{users:rows,creatable_roles:creatableRoles()});
   }
   if (req.method === 'GET' && url.pathname === '/api/admin/audit/logs') {
     if (user.role_name !== 'principal') return json(res,403,{error:'droits_insuffisants'});

@@ -218,6 +218,19 @@ button.ui-person:hover strong { color: var(--primary); }
 .ui-dup { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--orange-soft); color: #8A5508; font-size: .82rem; font-weight: 600; line-height: 1.5; }
 .ui-secret { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding: 12px 14px; border: 1px dashed #B5C4DD; border-radius: 10px; background: var(--bg); }
 .ui-secret code { font-size: 1rem; font-weight: 700; overflow-wrap: anywhere; user-select: all; }
+.ui-secret-actions { display: inline-flex; gap: 2px; flex: none; }
+.ui-kv--stack { display: grid; gap: 0; margin: 0 0 16px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.ui-kv--stack > div { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 11px 14px; }
+.ui-kv--stack > div + div { border-top: 1px solid var(--line); }
+.ui-kv--stack dt { flex: none; }
+.ui-kv--stack dd { margin: 0; min-width: 0; text-align: right; overflow-wrap: anywhere; }
+.ui-fieldset { margin: 0; padding: 14px 14px 16px; border: 1px solid var(--line); border-radius: 12px; display: grid; gap: 14px; min-width: 0; }
+.ui-fieldset legend { padding: 0 8px; font-size: .74rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.ui-pw { display: flex; align-items: center; gap: 2px; }
+.ui-pw .ui-input { flex: 1 1 auto; min-width: 0; font-family: ui-monospace, 'SF Mono', Consolas, monospace; letter-spacing: .02em; background: var(--bg); }
+.ui-pw .ui-icon-btn { flex: none; border: 1px solid transparent; }
+.ui-pw .ui-icon-btn:focus-visible, .ui-secret-actions .ui-icon-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.ui-pw .ui-icon-btn[aria-pressed="true"], .ui-secret-actions .ui-icon-btn[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary); }
 
 /* ---------- Modales ---------- */
 .ui-modal { width: 560px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: 18px; background: #fff; color: var(--text); box-shadow: 0 30px 80px rgba(20, 36, 59, .35); overflow: hidden; }

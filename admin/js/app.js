@@ -43,7 +43,7 @@ const LOADERS = {
   subjects: { ok: () => can('subjects.view'), url: '/api/admin/subjects', pick: (d) => d.subjects },
   terms: { ok: () => can('subjects.view') || can('reports.view') || can('grades.view'), url: '/api/admin/terms', pick: (d) => d.terms },
   assignments: { ok: () => can('subjects.view'), url: '/api/admin/class-subjects', pick: (d) => d.assignments },
-  users: { ok: () => isPrincipal(), url: '/api/admin/users', pick: (d) => d.users },
+  users: { ok: () => isPrincipal(), url: '/api/admin/users', pick: (d) => { D.creatableRoles = Array.isArray(d.creatable_roles) ? d.creatable_roles : ['pedagogical']; return d.users; } },
   logs: { ok: () => isPrincipal(), url: '/api/admin/audit/logs', pick: (d) => d.logs }
 };
 async function loadAll() {
@@ -567,10 +567,93 @@ async function runResults() {
 
 /* ============================== VUE : Administrateurs ============================== */
 function vAdmins() {
-  return pageHead('Administrateurs', 'Comptes d’administration et rôles') + need(() => {
+  return pageHead('Administrateurs', 'Comptes d’administration et rôles', isPrincipal() ? btn('Nouvel administrateur', 'admin-new', 'plus') : '') + need(() => {
     const us = D.users || [];
     return `<div class="ui-cards">${us.map((u, i) => `<article class="ui-card" style="--d:${i * 40}ms"><div class="ui-card-top"><div class="ui-person"><span class="ui-avatar ui-avatar--lg">${esc(initials(u.full_name))}</span><span><strong>${esc(u.full_name)}</strong><small>${esc(u.email)}</small></span></div></div><div class="ui-tags">${badge(u.role_name === 'principal' ? 'Principal' : 'Pédagogique', u.role_name === 'principal' ? 'navy' : 'blue')}${u.is_active ? badge('Actif', 'green') : badge('Désactivé', 'neutral')}${u.must_change_password ? badge('Mot de passe à changer', 'orange') : ''}</div><p class="ui-line">${icon('activity')}Dernière connexion : ${esc(u.last_login ? fmtDateTime(u.last_login) : 'Jamais')}</p></article>`).join('')}</div>${us.length ? '' : empty('shield-check', 'Aucun administrateur')}
-    <section class="ui-card ui-note">${icon('lock')}<div><h2>Gestion sécurisée des comptes</h2><p>La création, la désactivation et la gestion des permissions des comptes administrateurs ne sont volontairement pas exposées dans l’interface : elles s’effectuent via le script d’initialisation sécurisé du serveur. L’administrateur principal dispose de toutes les permissions ; l’administrateur pédagogique est limité à celles qui lui sont accordées.</p></div></section>`;
+    <section class="ui-card ui-note">${icon('lock')}<div><h2>Gestion sécurisée des comptes</h2><p>Les comptes se créent avec le bouton « Nouvel administrateur » (réservé à l’administrateur principal) : le mot de passe temporaire n’est affiché qu’une seule fois et doit être changé à la première connexion. La désactivation et la gestion des permissions ne sont volontairement pas exposées dans l’interface. L’administrateur principal dispose de toutes les permissions ; l’administrateur pédagogique est limité à celles qui lui sont accordées.</p></div></section>`;
+  });
+}
+
+/* ---- Création d'un administrateur (la sécurité reste côté serveur : rôle, permissions, validation) ---- */
+const PW_SETS = ['abcdefghijkmnopqrstuvwxyz', 'ABCDEFGHJKLMNPQRSTUVWXYZ', '23456789', '!@#$%&*?+='];
+function secureIndex(max) { // tirage uniforme sans biais (rejet) avec le générateur cryptographique du navigateur
+  const limit = Math.floor(0x100000000 / max) * max; const buf = new Uint32Array(1);
+  do { crypto.getRandomValues(buf); } while (buf[0] >= limit);
+  return buf[0] % max;
+}
+function generateTempPassword(length = 16) {
+  const all = PW_SETS.join(''); const chars = PW_SETS.map((set) => set[secureIndex(set.length)]);
+  while (chars.length < length) chars.push(all[secureIndex(all.length)]);
+  for (let i = chars.length - 1; i > 0; i -= 1) { const j = secureIndex(i + 1); [chars[i], chars[j]] = [chars[j], chars[i]]; }
+  return chars.join('');
+}
+const ADMIN_ROLE_OPTIONS = { pedagogical: 'Administrateur pédagogique', principal: 'Administrateur principal' };
+const ADMIN_CREATE_ERRORS = {
+  email_deja_utilise: 'Cette adresse e-mail est déjà utilisée par un autre compte.',
+  droits_insuffisants: 'Vous n’avez pas les permissions nécessaires pour créer un administrateur.',
+  role_non_autorise: 'La création de ce type de compte n’est pas autorisée depuis l’interface.',
+  role_invalide: 'Le rôle sélectionné est invalide.',
+  origine_refusee: 'Requête refusée : rechargez la page puis réessayez.',
+  serveur_indisponible: 'Erreur serveur : réessayez dans un instant.',
+  echec_creation: 'La création du compte a échoué. Aucun compte n’a été créé.'
+};
+function adminCreateMessage(error) {
+  if (error.code === 'donnees_invalides' || error.code === 'mot_de_passe_faible') return error.message || 'Les données saisies sont invalides.';
+  return ADMIN_CREATE_ERRORS[error.code] || error.message || 'La création du compte a échoué.';
+}
+function adminNew() {
+  if (!isPrincipal()) { toast('Seul l’administrateur principal peut créer un compte administrateur.', 'error'); return; }
+  const roles = (D.creatableRoles?.length ? D.creatableRoles : ['pedagogical']).filter((r) => ADMIN_ROLE_OPTIONS[r]);
+  const roleHint = roles.length > 1 ? 'Le rôle principal donne tous les droits : à réserver aux personnes de confiance.' : 'Seul le rôle pédagogique peut être créé depuis l’interface.';
+  let busy = false;
+  const m = formModal({ title: 'Nouvel administrateur', submitLabel: 'Créer le compte',
+    fields: `<fieldset class="ui-fieldset"><legend>Informations du compte</legend>
+      ${field('Nom complet', input('full_name', { required: true, minlength: 2, maxlength: 100, autocomplete: 'off', placeholder: 'Ex. Awa Diop' }))}
+      ${field('Adresse e-mail', input('email', { type: 'email', required: true, maxlength: 150, autocomplete: 'off', placeholder: 'prenom.nom@exemple.com' }))}
+      ${field('Rôle administratif', select('role', roles.map((r) => ({ value: r, label: ADMIN_ROLE_OPTIONS[r] })), 'pedagogical', 'required'), roleHint)}</fieldset>
+      <fieldset class="ui-fieldset"><legend>Mot de passe temporaire</legend>
+      <div class="ui-field"><label class="ui-label" for="adm-pw">Mot de passe généré automatiquement</label>
+      <div class="ui-pw"><input id="adm-pw" class="ui-input" name="temporary_password" type="password" readonly required autocomplete="new-password" spellcheck="false">
+      <button type="button" class="ui-icon-btn" data-pw-toggle aria-pressed="false" aria-label="Afficher le mot de passe" title="Afficher / masquer">${icon('eye')}</button>
+      <button type="button" class="ui-icon-btn" data-pw-copy aria-label="Copier le mot de passe" title="Copier">${icon('copy')}</button>
+      <button type="button" class="ui-icon-btn" data-pw-regen aria-label="Générer un autre mot de passe" title="Générer un autre mot de passe">${icon('rotate-ccw')}</button></div>
+      <span class="ui-hint">Le nouvel administrateur devra le changer dès sa première connexion.</span></div></fieldset>`,
+    onSubmit: async (fd, modalRef) => {
+      if (busy) return; busy = true; // empêche toute double soumission
+      let d;
+      try {
+        d = await api('/api/admin/users', { method: 'POST', body: JSON.stringify({ full_name: fd.get('full_name'), email: fd.get('email'), role: fd.get('role'), temporary_password: fd.get('temporary_password') }) });
+      } catch (error) { busy = false; throw new Error(adminCreateMessage(error)); }
+      const password = d.temporary_password || String(fd.get('temporary_password') || '');
+      modalRef.close();
+      await mutate(async () => {}, 'Compte administrateur créé avec succès.');
+      adminCreated(d.user, password);
+    } });
+  const pw = m.el.querySelector('#adm-pw'); const toggle = m.el.querySelector('[data-pw-toggle]');
+  const setVisible = (on) => { pw.type = on ? 'text' : 'password'; toggle.setAttribute('aria-pressed', String(on)); toggle.setAttribute('aria-label', on ? 'Masquer le mot de passe' : 'Afficher le mot de passe'); };
+  const regen = () => { pw.value = generateTempPassword(); setVisible(false); };
+  regen();
+  toggle.addEventListener('click', () => setVisible(pw.type === 'password'));
+  m.el.querySelector('[data-pw-regen]').addEventListener('click', regen);
+  m.el.querySelector('[data-pw-copy]').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(pw.value); toast('Mot de passe copié.', 'info'); } catch { setVisible(true); toast('Copie impossible : sélectionnez le mot de passe manuellement.', 'error'); }
+  });
+}
+function adminCreated(created, password) {
+  let secret = password; let visible = false;
+  const mask = '•'.repeat(16);
+  const m = modal({ title: 'Compte administrateur créé', size: 'sm',
+    body: `<dl class="ui-kv ui-kv--stack"><div><dt>Nom</dt><dd>${esc(created.full_name)}</dd></div><div><dt>Adresse e-mail</dt><dd>${esc(created.email)}</dd></div><div><dt>Rôle</dt><dd>${esc(roleLabel(created.role_name))}</dd></div></dl>
+      <p class="ui-confirm-text">Transmettez ce mot de passe temporaire de manière sécurisée : <strong>il ne sera plus affiché</strong> après la fermeture de cette fenêtre. Le nouvel administrateur devra le changer à sa première connexion.</p>
+      <div class="ui-secret"><code data-secret-value>${mask}</code><span class="ui-secret-actions">
+      <button type="button" class="ui-icon-btn" data-secret-toggle aria-pressed="false" aria-label="Afficher le mot de passe">${icon('eye')}</button>
+      <button type="button" class="ui-icon-btn" data-secret-copy aria-label="Copier le mot de passe">${icon('copy')}</button></span></div>`,
+    footer: '<button type="button" class="ui-btn ui-btn--primary" data-close>J’ai transmis le mot de passe</button>',
+    onClose: () => { secret = ''; const el = document.querySelector('[data-secret-value]'); if (el) el.textContent = mask; } });
+  const code = m.el.querySelector('[data-secret-value]'); const toggle = m.el.querySelector('[data-secret-toggle]');
+  toggle.addEventListener('click', () => { visible = !visible; code.textContent = visible ? secret : mask; toggle.setAttribute('aria-pressed', String(visible)); toggle.setAttribute('aria-label', visible ? 'Masquer le mot de passe' : 'Afficher le mot de passe'); });
+  m.el.querySelector('[data-secret-copy]').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(secret); toast('Mot de passe copié.', 'info'); } catch { toast('Copie impossible : affichez le mot de passe puis recopiez-le.', 'error'); }
   });
 }
 
@@ -690,6 +773,7 @@ const ACT = {
   del: (d) => deleteEntity(d),
   'year-new': yearNew, 'year-view': (d) => yearView(d.id), 'year-edit': (d) => yearEdit(d.id),
   'student-new': studentNew, 'student-view': (d) => studentView(d.id), 'student-edit': (d) => studentEdit(d.id), 'student-bulletin': (d) => showAdminStudentBulletin(d.id),
+  'admin-new': adminNew,
   'teacher-new': teacherNew, 'teacher-view': (d) => teacherView(d.id), 'teacher-edit': (d) => teacherEdit(d.id),
   'class-new': classNew, 'class-edit': (d) => classEdit(d.id),
   'class-students': (d) => { S.ui.students = { q: '', cls: d.id, year: '', status: '', page: 1 }; go('eleves'); },
