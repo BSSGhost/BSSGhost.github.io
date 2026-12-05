@@ -684,7 +684,7 @@ async function adminApi(req, res, url) {
   if (context.error) {
     return json(res, context.error === 'changement_mot_de_passe_requis' ? 403 : 401, {error:context.error});
   }
-  user = context.user;
+  const user = context.user;
 
   // 4. Routes protégées — toutes utilisent maintenant le même objet user authentifié
 
@@ -833,7 +833,6 @@ async function adminApi(req, res, url) {
   if (context.error) {
     return json(res, context.error === 'changement_mot_de_passe_requis' ? 403 : 401, {error:context.error});
   }
-  user = context.user;
   if (req.method === 'GET' && url.pathname === '/api/admin/me') {
     return json(res, 200, {ok:true,user});
   }
