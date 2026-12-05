@@ -634,7 +634,7 @@ async function adminApi(req, res, url) {
   }
   const db = await getDb();
 
-  // 1. Traitement de /api/admin/login (définit user directement)
+  // 1. Traitement de /api/admin/login (définit loginUser directement)
   if (req.method === 'POST' && url.pathname === '/api/admin/login') {
     const body = await readJsonBody(req);
     const email = String(body.email || '').trim().toLowerCase();
@@ -652,8 +652,8 @@ async function adminApi(req, res, url) {
     const attempt = loginFailures.get(key);
     if (attempt && attempt.blockedUntil > Date.now()) return json(res, 429, {error:'trop_de_tentatives', message:'Réessayez dans 15 minutes.'});
     const [users] = await db.execute('SELECT id,email,full_name,password_hash,role_id,is_active,must_change_password FROM admin_users WHERE LOWER(email)=? LIMIT 1', [email]);
-    user = users[0];
-    const valid = Boolean(user && user.is_active && await passwordMatches(password, user.password_hash));
+    let loginUser = users[0];
+    const valid = Boolean(loginUser && loginUser.is_active && await passwordMatches(password, loginUser.password_hash));
     if (!valid) {
       const next = attempt && attempt.blockedUntil <= Date.now() ? {count:0} : (attempt || {count:0});
       next.count += 1;
@@ -664,12 +664,12 @@ async function adminApi(req, res, url) {
     loginFailures.delete(key);
     await db.execute('DELETE FROM admin_sessions WHERE expires_at <= NOW()');
     const token = randomBytes(32).toString('base64url');
-    await db.execute('INSERT INTO admin_sessions (admin_user_id, token_hash, expires_at) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL ? HOUR))', [user.id, hashCode(token), ADMIN_SESSION_HOURS]);
-    await db.execute('UPDATE admin_users SET last_login=NOW() WHERE id=?', [user.id]);
-    await audit(db, user.id, 'login', 'admin_session', req);
+    await db.execute('INSERT INTO admin_sessions (admin_user_id, token_hash, expires_at) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL ? HOUR))', [loginUser.id, hashCode(token), ADMIN_SESSION_HOURS]);
+    await db.execute('UPDATE admin_users SET last_login=NOW() WHERE id=?', [loginUser.id]);
+    await audit(db, loginUser.id, 'login', 'admin_session', req);
     setAdminCookie(res, token);
-    const [role] = await db.execute('SELECT name FROM roles WHERE id=?', [user.role_id]);
-    return json(res, 200, {ok:true, must_change_password:Boolean(user.must_change_password), user:{id:user.id,email:user.email,full_name:user.full_name,role_id:user.role_id,role_name:role[0]?.name || ''}});
+    const [role] = await db.execute('SELECT name FROM roles WHERE id=?', [loginUser.role_id]);
+    return json(res, 200, {ok:true, must_change_password:Boolean(loginUser.must_change_password), user:{id:loginUser.id,email:loginUser.email,full_name:loginUser.full_name,role_id:loginUser.role_id,role_name:role[0]?.name || ''}});
   }
   if (req.method === 'POST' && url.pathname === '/api/admin/logout') {
     const token = cookieValue(req, 'admin_session');
