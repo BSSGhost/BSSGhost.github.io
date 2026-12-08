@@ -247,7 +247,7 @@ function showAdminScreen() {
         <div class="admin-card">
           <div class="admin-card-header">
             <h3>Gestion des Professeurs</h3>
-            <button type="button" class="admin-card-add-btn">Ajouter un professeur</button>
+            <button type="button" class="admin-card-add-btn" onclick="showCreateTeacherForm()">Ajouter un professeur</button>
           </div>
           <div class="admin-card-content">
             <div class="admin-table-wrapper">
@@ -269,6 +269,34 @@ function showAdminScreen() {
           </div>
         </div>
       </section>
+
+      <!-- Modale de création de professeur -->
+      <div id="create-teacher-modal" class="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title" aria-describedby="confirm-modal-message" hidden>
+        <div class="confirm-modal-card">
+          <div class="confirm-modal-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+              <line x1="12" y1="9" x2="12" y2="13"></line>
+              <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+          </div>
+          <h2 id="confirm-modal-title" class="confirm-modal-title" data-i18n="confirm_modal_title">Identifiants professeur créé</h2>
+          <p id="confirm-modal-message" class="confirm-modal-message"></p>
+          <div class="confirm-modal-actions">
+            <button type="button" id="confirm-modal-cancel" class="ghost-button confirm-cancel-btn" data-i18n="confirm_modal_cancel">Annuler</button>
+            <button type="button" id="confirm-modal-ok" class="confirm-ok-btn" data-i18n="confirm_modal_ok">Copier et fermer</button>
+          </div>
+          <div id="teacher-identifiants-content" style="margin: 20px 0; padding: 20px; background: var(--background-200); border-radius: 8; display: none;">
+            <p><strong>Email :</strong> <span id="teacher-email-display" style="word-break: break-all;"></span></p>
+            <p><strong>Mot de passe temporaire :</strong> <span id="teacher-password-display" style="word-break: break-all; font-family: monospace; background: var(--background-100); padding: 2px 4px;"></span></p>
+            <div style="margin-top: 15px;">
+              <button type="button" id="teacher-copy-email" class="btn-small" style="margin-right: 8px;">Copier l'email</button>
+              <button type="button" id="teacher-copy-password" class="btn-small">Copier le mot de passe</button>
+              <button type="button" id="teacher-send-email" class="btn-small" style="margin-left: 8px;">Envoyer par e-mail</button>
+            </div>
+          </div>
+        </div>
+      </div>
     `,
     classes: `
       <section id="admin-classes" class="admin-section">
@@ -988,6 +1016,212 @@ async function handleCreateAdminSubmit(event) {
   } finally {
     submitBtn.disabled = false;
     submitBtn.textContent = originalText;
+  }
+}
+
+/*
+ * Copier le texte dans le presse-papier
+ */
+function navigatorClipboardWriteText(text) {
+  if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    return navigator.clipboard.writeText(text);
+  }
+  // Fallback pour les anciens navigateurs
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.style.position = 'fixed';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
+  try {
+    document.execCommand('copy');
+  } catch (e) {
+    console.error('Impossible de copier', e);
+  }
+  document.body.removeChild(textarea);
+}
+
+/*
+ * Afficher le formulaire de création de professeur
+ */
+function showCreateTeacherForm() {
+  const wrapper = document.getElementById('admin-wrapper');
+  if (!wrapper) return;
+
+  wrapper.innerHTML = `
+    <button type="button" onclick="loadSectionData('teachers')" class="admin-back-link">← Retour à la liste des professeurs</button>
+    <div class="admin-card">
+      <div class="admin-card-header">
+        <h3>Créer un nouveau professeur</h3>
+      </div>
+      <div class="admin-card-content">
+        <form id="create-teacher-form">
+          <div class="admin-form-group">
+            <label>Adresse e-mail</label>
+            <input type="email" id="new-teacher-email" class="admin-input" required />
+          </div>
+          <div class="admin-form-group">
+            <label>Nom et prénom</label>
+            <input type="text" id="new-teacher-fullname" class="admin-input" required />
+          </div>
+          <div class="admin-form-group">
+            <label>Téléphone</label>
+            <input type="text" id="new-teacher-phone" class="admin-input" placeholder="+221 ..." />
+          </div>
+          <div style="margin: 20px 0;">
+            <span style="color: var(--primary-600); font-size: 0.875em; display: block; margin-top: 8px;">Un mot de passe de 16 caractères sera généré automatiquement.</span>
+          </div>
+        </form>
+      </div>
+      <div class="admin-card-footer">
+        <button type="submit" class="admin-btn-primary" onclick="handleCreateTeacherSubmit(event)">Créer</button>
+        <button type="button" class="admin-btn-secondary" onclick="loadSectionData('teachers'); showAdminScreen();">Annuler</button>
+      </div>
+    </div>
+  `;
+}
+
+/*
+ * Gérer la soumission du formulaire de création de professeur
+ */
+async function handleCreateTeacherSubmit(event) {
+  event.preventDefault();
+
+  const email = document.getElementById('new-teacher-email').value.trim();
+  const fullName = document.getElementById('new-teacher-fullname').value.trim();
+
+  if (!email || !fullName) {
+    showError('Veuillez remplir tous les champs requis.');
+    return;
+  }
+
+  const submitBtn = event.target.querySelector('button[type="submit"]');
+  const originalText = submitBtn.textContent;
+
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Création en cours...';
+
+  try {
+    const response = await fetch('/api/admin/teachers', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ email, full_name: fullName })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok || !data.ok) {
+      showError('Erreur lors de la création : ' + (data.error || 'Erreur inconnue'));
+      return;
+    }
+
+    // Afficher les identifiants dans la modale
+    const modal = document.getElementById('create-teacher-modal');
+    const emailDisplay = document.getElementById('teacher-email-display');
+    const passwordDisplay = document.getElementById('teacher-password-display');
+
+    emailDisplay.textContent = data.teacher.email;
+    passwordDisplay.textContent = data.temporary_password;
+
+    // Afficher la modale avec les identifiants
+    const modalContent = document.getElementById('teacher-identifiants-content');
+    modalContent.style.display = 'block';
+
+    modal.hidden = false;
+    modal.style.display = 'block';
+
+    // Mettre à jour le message
+    const modalMessage = document.getElementById('confirm-modal-message');
+    modalMessage.textContent = data.message || 'Compte professeur créé avec succès.';
+
+  } catch (error) {
+    console.error('Erreur création professeur :', error);
+    showError('Erreur serveur lors de la création.');
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = originalText;
+  }
+}
+
+/*
+ * Copier l'email dans le presse-papier
+ */
+function teacherCopyEmail() {
+  const email = document.getElementById('teacher-email-display').textContent;
+  navigatorClipboardWriteText(email).then(() => {
+    const btn = document.getElementById('teacher-copy-email');
+    const originalText = btn.textContent;
+    btn.textContent = 'Copié !';
+    setTimeout(() => { btn.textContent = originalText; }, 2000);
+  });
+}
+
+/*
+ * Copier le mot de passe dans le presse-papier
+ */
+function teacherCopyPassword() {
+  const password = document.getElementById('teacher-password-display').textContent;
+  navigatorClipboardWriteText(password).then(() => {
+    const btn = document.getElementById('teacher-copy-password');
+    const originalText = btn.textContent;
+    btn.textContent = 'Copié !';
+    setTimeout(() => { btn.textContent = originalText; }, 2000);
+  });
+}
+
+/*
+ * Envoyer les identifiants par e-mail
+ */
+async function teacherSendEmail() {
+  const email = document.getElementById('teacher-email-display').textContent;
+  const password = document.getElementById('teacher-password-display').textContent;
+
+  // Boîte de dialogue pour l'adresse de destination
+  const destination = prompt('Entrez l\'adresse e-mail du destinataire :', '');
+  if (!destination || destination.trim().length === 0) {
+    showError('Adresse e-mail invalide.');
+    return;
+  }
+
+  const submitBtn = event.target ? event.target.querySelector('button[type="submit"]') : null;
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Envoi en cours...';
+  }
+
+  try {
+    const response = await fetch('/api/teacher/email-credentials', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        teacher_email: email,
+        temporary_password: password,
+        destination_email: destination
+      })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok || !data.ok) {
+      showError('Erreur lors de l\'envoi de l\'e-mail : ' + (data.error || 'Erreur inconnue'));
+      return;
+    }
+
+    showError('Les identifiants ont été envoyés avec succès à ' + destination);
+  } catch (error) {
+    console.error('Erreur envoi e-mail :', error);
+    showError('Erreur serveur lors de l\'envoi de l\'e-mail.');
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Envoyer par e-mail';
+    }
   }
 }
 

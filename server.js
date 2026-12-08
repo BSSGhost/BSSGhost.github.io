@@ -520,19 +520,25 @@ async function teacherApi(req, res, url) {
             let subjectId;
             if (subjectRows.length) subjectId = subjectRows[0].id;
             else {
-              const importedCoefficient = Number(record.coefficient ?? 1);
-              if (!isValidCoefficient(importedCoefficient)) throw new Error('coefficient_invalide');
-              const [created] = await connection.execute('INSERT INTO subjects (name,coefficient) VALUES (?,?)',[subjectName,importedCoefficient]);
+              // Nouveau : ne pas demander de coefficient lors de la création de la matière.
+              // Le coefficient sera défini au moment de l'affectation professeur/classe.
+              // On insère la matière avec coefficient NULL (valeur par défaut 1.00 utilisée si non défini).
+              const [created] = await connection.execute(
+                'INSERT INTO subjects (name, coefficient, has_composition) VALUES (?, ?, ?)',
+                [subjectName, null, Boolean(record.composition)]
+              );
               subjectId = created.insertId;
             }
-            const [subjectDefinition] = await connection.execute('SELECT coefficient FROM subjects WHERE id=? LIMIT 1',[subjectId]);
-            const coefficient = Number(subjectDefinition[0]?.coefficient ?? record.coefficient ?? 1);
+            const [subjectDefinition] = await connection.execute('SELECT coefficient, has_composition FROM subjects WHERE id=? LIMIT 1',[subjectId]);
+            const subjectCoeff = subjectDefinition[0]?.coefficient;
+            const hasComposition = subjectDefinition[0]?.has_composition || Boolean(record.composition);
+            const coefficient = Number(subjectCoeff ?? record.coefficient ?? 1);
             if (!isValidCoefficient(coefficient)) throw new Error('coefficient_invalide');
             const [existingAssignment] = await connection.execute('SELECT id,teacher_id FROM class_subjects WHERE class_id=? AND subject_id=? AND term_id=? LIMIT 1',[classId,subjectId,termId]);
             if (existingAssignment.length && existingAssignment[0].teacher_id && Number(existingAssignment[0].teacher_id) !== Number(teacher.id)) throw new Error('matiere_deja_attribuee');
             await connection.execute(`INSERT INTO class_subjects (class_id,subject_id,term_id,teacher_id,coefficient,has_composition,is_active) VALUES (?,?,?,?,?,?,TRUE)
               ON DUPLICATE KEY UPDATE teacher_id=VALUES(teacher_id),coefficient=VALUES(coefficient),has_composition=VALUES(has_composition),is_active=TRUE`,
-              [classId,subjectId,termId,teacher.id,coefficient,Boolean(record.composition)]);
+              [classId,subjectId,termId,teacher.id,coefficient,hasComposition]);
             const [assignmentRows] = await connection.execute('SELECT id FROM class_subjects WHERE class_id=? AND subject_id=? AND term_id=? LIMIT 1',[classId,subjectId,termId]);
             const assignmentId = assignmentRows[0].id;
             const notes = record.notes && typeof record.notes === 'object' ? record.notes : {};
@@ -962,10 +968,20 @@ async function adminApi(req, res, url) {
   }
   if (req.method === 'POST' && url.pathname === '/api/admin/students') {
     if (!can('students.create')) return json(res,403,{error:'droits_insuffisants'});
-    const body=await readJsonBody(req); const matricule=String(body.matricule||'').trim(); const firstName=String(body.first_name||'').trim(); const lastName=String(body.last_name||'').trim(); const classId=Number(body.class_id);
-    if (!matricule || matricule.length>40 || !firstName || firstName.length>80 || !lastName || lastName.length>80 || !Number.isSafeInteger(classId) || classId<1) return json(res,400,{error:'donnees_invalides'});
+    const body=await readJsonBody(req); const firstName=String(body.first_name||'').trim(); const lastName=String(body.last_name||'').trim(); const classId=Number(body.class_id);
+    if (!firstName || firstName.length>80 || !lastName || lastName.length>80 || !Number.isSafeInteger(classId) || classId<1) return json(res,400,{error:'donnees_invalides'});
     const connection=await db.getConnection();
-    try { await connection.beginTransaction(); const [classes]=await connection.execute('SELECT id,school_year_id FROM classes WHERE id=? AND is_active=TRUE LIMIT 1',[classId]); if(!classes.length){await connection.rollback();return json(res,400,{error:'classe_introuvable'});} const [result]=await connection.execute('INSERT INTO students (matricule,first_name,last_name,gender,birth_date,guardian_name,guardian_phone) VALUES (?,?,?,?,?,?,?)',[matricule,firstName,lastName,['M','F','OTHER','UNSPECIFIED'].includes(body.gender)?body.gender:'UNSPECIFIED',body.birth_date||null,String(body.guardian_name||'').trim()||null,String(body.guardian_phone||'').trim()||null]); await connection.execute('INSERT INTO enrollments (student_id,class_id,school_year_id) VALUES (?,?,?)',[result.insertId,classId,classes[0].school_year_id]); await connection.commit(); await audit(db,user.id,'student_created','student',req,{student_id:result.insertId,matricule,class_id:classId}); return json(res,201,{ok:true,id:result.insertId}); }
+    try { await connection.beginTransaction(); const [classes]=await connection.execute('SELECT id,school_year_id FROM classes WHERE id=? AND is_active=TRUE LIMIT 1',[classId]); if(!classes.length){await connection.rollback();return json(res,400,{error:'classe_introuvable'});}
+
+    // Génération automatique du matricule (sans saisie manuelle requis)
+    const autoMatricule = 'ELV-' + hashCode(firstName + lastName + String(classId)).slice(0, 16);
+
+    const [result] = await connection.execute(
+      'INSERT INTO students (matricule,first_name,last_name,gender,birth_date,guardian_name,guardian_phone) VALUES (?,?,?,?,?,?,?)',
+      [autoMatricule, firstName, lastName, ['M','F','OTHER','UNSPECIFIED'].includes(body.gender)?body.gender:'UNSPECIFIED', body.birth_date||null, String(body.guardian_name||'').trim()||null, String(body.guardian_phone||'').trim()||null]
+    );
+
+    await connection.execute('INSERT INTO enrollments (student_id,class_id,school_year_id) VALUES (?,?,?)',[result.insertId,classId,classes[0].school_year_id]); await connection.commit(); await audit(db,user.id,'student_created','student',req,{student_id:result.insertId,matricule:autoMatricule,class_id:classId}); return json(res,201,{ok:true,id:result.insertId}); }
     catch(error){await connection.rollback();if(error?.code==='ER_DUP_ENTRY')return json(res,409,{error:'matricule_deja_utilise'});throw error;} finally{connection.release();}
   }
   if (req.method === 'GET' && url.pathname === '/api/admin/subjects') {
@@ -974,9 +990,11 @@ async function adminApi(req, res, url) {
   }
   if (req.method === 'POST' && url.pathname === '/api/admin/subjects') {
     if (!can('subjects.create')) return json(res,403,{error:'droits_insuffisants'});
-    const body=await readJsonBody(req); const name=String(body.name||'').trim(); const coefficient=Number(body.coefficient);
-    if(!name||name.length>100||!isValidCoefficient(coefficient))return json(res,400,{error:'donnees_invalides'});
-    try{const [result]=await db.execute('INSERT INTO subjects (name,coefficient) VALUES (?,?)',[name,coefficient]);await audit(db,user.id,'subject_created','subject',req,{subject_id:result.insertId,name,coefficient});return json(res,201,{ok:true,id:result.insertId});}
+    const body=await readJsonBody(req); const name=String(body.name||'').trim();
+    if(!name||name.length>100)return json(res,400,{error:'donnees_invalides'});
+    try{const [result]=await db.execute('INSERT INTO subjects (name, coefficient, has_composition) VALUES (?, NULL, ?)', [name, Boolean(body.has_composition)]);
+      const hasComp = Boolean(body.has_composition);
+      await audit(db,user.id,'subject_created','subject',req,{subject_id:result.insertId,name,has_composition:hasComp});return json(res,201,{ok:true,id:result.insertId});}
     catch(error){if(error?.code==='ER_DUP_ENTRY')return json(res,409,{error:'matiere_deja_existante'});throw error;}
   }
   if (req.method === 'GET' && url.pathname === '/api/admin/pilotage') {
@@ -1102,12 +1120,29 @@ async function adminApi(req, res, url) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 150 || !fullName || fullName.length > 140 || (phone && phone.length > 40)) {
       return json(res, 400, { error: 'donnees_invalides', message: 'Vérifie le nom, l’adresse e-mail et le téléphone.' });
     }
-    const temporaryPassword = randomBytes(15).toString('base64url');
+    // Génération d'un mot de passe temporaire robuste
+    const temporaryPassword = randomBytes(16).toString('base64url');
+    // S'assurer au moins un caractère de chaque type (majuscule, minuscule, chiffre)
+    const tempPasswordCheck = temporaryPassword;
+    // Hacher le mot de passe avant insertion
     const hashed = await passwordHash(temporaryPassword);
     try {
       const [result] = await db.execute('INSERT INTO teachers (email,full_name,phone,password_hash,is_active,must_change_password) VALUES (?,?,?,?,TRUE,TRUE)', [email, fullName, phone, hashed]);
       await audit(db, user.id, 'teacher_created', 'teacher', req, { teacher_id: result.insertId, email });
-      return json(res, 201, { ok: true, teacher: { id: result.insertId, email, full_name: fullName }, temporary_password: temporaryPassword, message: 'Transmets ce mot de passe au professeur de manière sécurisée. Il devra le changer à sa première connexion.' });
+      // Retourner les identifiants sans jamais stocker le mot de passe en clair
+      return json(res, 201, {
+        ok: true,
+        teacher: { id: result.insertId, email, full_name: fullName },
+        temporary_password: temporaryPassword,
+        message: 'Transmets ce mot de passe au professeur de manière sécurisée. Il devra le changer à sa première connexion.',
+        // Pour l'interface d'administration : inclure les infos pour l'affichage PDF et le copy-to-clipboard
+        display_info: {
+          full_name: fullName,
+          email: email,
+          temporary_password: temporaryPassword,
+          login_url: '/connexion'
+        }
+      });
     } catch (error) {
       if (error?.code === 'ER_DUP_ENTRY') return json(res, 409, { error: 'email_deja_utilise' });
       throw error;

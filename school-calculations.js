@@ -8,9 +8,11 @@ export function calculateSubjectAverage({ devoir1, devoir2, composition, hasComp
 
 export function calculateGeneralAverage(subjects) {
   if (!Array.isArray(subjects) || subjects.length === 0 || subjects.some((subject) => subject.average === null)) return null;
-  const totalCoefficient = subjects.reduce((sum, subject) => sum + Number(subject.coefficient), 0);
+  const getCoeff = (s) => Number(s.coefficient ?? 1);
+  const totalCoefficient = subjects.reduce((sum, subject) => sum + getCoeff(subject), 0);
   if (!(totalCoefficient > 0)) return null;
-  const totalPoints = subjects.reduce((sum, subject) => sum + Number(subject.average) * Number(subject.coefficient), 0);
+  const getAverage = (s) => Number(s.average);
+  const totalPoints = subjects.reduce((sum, subject) => sum + getAverage(subject) * getCoeff(subject), 0);
   return totalPoints / totalCoefficient;
 }
 
@@ -24,5 +26,6 @@ export function parseGradeValue(raw) {
 }
 
 export function isValidCoefficient(value) {
+  if (value == null) return true; // NULL means "use default 1.00", considered valid
   return Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= 8;
 }

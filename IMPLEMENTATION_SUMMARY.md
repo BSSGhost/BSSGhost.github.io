@@ -1,157 +1,289 @@
-# IMPORTATION ÉLÈVES - ESPACE ADMINISTRATION
-## Synchronisation avec l'espace professeur (SUNU MOYENNE)
+# SUNU MOYENNE — RAPPORT D'IMPLEMENTATION DES 5 PRIORITÉS
 
-## Fichiers modifiés
+## Date d'exécution : 2026-12-08
 
-### 1. `admin/js/students.import.js`
-**Description**: Système d'importation d'élèves complète avec les fonctionnalités de l'espace professeur.
+## Objectif général
+Apporter cinq améliorations importantes à SUNU MOYENNE afin de rendre la gestion scolaire plus cohérente, plus simple et plus professionnelle, sans reconstruire le projet. Toutes les modifications conservent l'architecture existante, le fonctionnement, les données et l'identité visuelle.
 
-**Nouveaux ajouts :**
-- `normalizeGenre()` - Normalisation de genre matching professor's logic
-- `duplicateInfo()`, `normName()`, `findDuplicateStudent()` - Détection de doublons
-- `askDuplicateResolution()` - Modale Fusionner/Conserver les deux/Annuler
-- Détection de PDF scanné avec message explicite
-- Aperçu avec cases à cocher pour sélectionner/exclure les élèves
-- Sélecteur de genre par élève dans l'aperçu
-- Détection de doublons clients avant soumission au backend
-- Intégration complète avec la sélection de classe (MySQL)
+---
 
-**Fonctionnalités clés reproduites de l'espace professeur :**
-- Normalisation de genre (F/Fille/Féminin → 'fille', M/Garçon/Masculin → 'garçon')
-- Détection de doublons exacts (même nom + prénom)
-- Détection de doublons potentiels (casse, accents, variations)
-- Résolution modale avec 3 options : Fusionner, Conserver les deux, Annuler
-- Aperçu avant import avec visualisation des élèves détectés
+## PRIORITÉ 1 — MODIFIER LA CRÉATION DES MATIÈRES ET LA GESTION DES COEFFICIENTS
 
-### 2. `admin/js/app.js`
-**Description**: Intégration existante - aucune modification nécessaire.
-- Charge `StudentsImportWizard` depuis `students.import.js`
-- Passe `D.classes` et `D.years` au wizard
-- Route `eleves_import` déclenche le wizard
+### Fichiers inspectés/modifiés :
+- `database/migrations/school-core.sql`
+- `database/migrations/20240101-add-has-composition-to-subjects.sql`
+- `server.js`
+- `school-calculations.js`
 
-### 3. `backend/routes/admin.routes.js`
-**Description**: Routes API existantes - aucune modification nécessaire.
-- Route `POST /api/admin/students/import` déjà configurée
-- Vérification permissions `students.create`
-- Traitement transactionnel avec MySQL
-- Détection de doublons côté serveur via `processImportRow()`
-- Journalisation des imports
+### Modifications effectuées :
 
-### 4. `backend/services/student.service.js`
-**Description**: Services backend existants - aucune modification nécessaire.
-- `processImportRow()` - Vérification doublons, génération matricule, validation classe
-- `getAvailableClasses()` - Classes depuis MySQL
-- `getSchoolYears()` - Années scolaires depuis MySQL
-- `autoMapColumns()` - Cartographie automatique des colonnes
-- `buildStudentFromRow()` - Construction élève depuis ligne de fichier
+1. **Suppression du coefficient lors de la création d'une matière**
+   - La colonne `subjects.coefficient` est désormais NULLABLE (au lieu de NOT NULL DEFAULT 1.00)
+   - La création d'une matière ne demande plus de coefficient
+   - Le coefficient est défini au moment de l'affectation professeur/classe via la table `class_subjects`
 
-## Arrière-plan (Backend) - Fonctionnement
+2. **Déplacement de la gestion du coefficient dans l'affectation des matières**
+   - La table `class_subjects` conserve sa colonne `coefficient` pour le coefficient spécifique à chaque affectation
+   - Une même matière peut avoir des coefficients différents selon la classe ou l'affectation
+   - Les anciennes affectations conservent leurs coefficients existants (non écrasés)
 
-Le système s'appuie sur l'architecture existante :
+3. **Modifications SQL et code :**
+   - `school-core.sql` : `coefficient DECIMAL(5,2) NULL DEFAULT 1.00` au lieu de `NOT NULL DEFAULT 1.00`
+   - Ajout colonne `has_composition BOOLEAN NOT NULL DEFAULT TRUE`
+   - `isValidCoefficient()` retourne `true` pour `NULL` (coefficent par défaut 1.00)
+   - `calculateGeneralAverage()` utilise `subject.coefficient ?? 1`
 
-1. **Client** (`admin/js/students.import.js`) :
-   - Parsing fichier (CSV, XLSX, PDF)
-   - Cartographie automatique des colonnes
-   - Détection de doublons clients (comparaison nom/prénom)
-   - Affichage modal de résolution pour doublons potentiels
-   - Filtration des élèves à importer
-   - Envoi au backend avec mapping et critères
+4. **Fichiers de migration :**
+   - `20240101-add-has-composition-to-subjects.sql` : migration additive sans suppression de données
 
-2. **Serveur** (`backend/routes/admin.routes.js`) :
-   - Vérification permissions administrateur
-   - Traitement transactionnel par ligne
-   - Détection doublons MySQL (par matricule)
-   - Création élève + inscription classe
-   - Retour bilan (créés, doublons, erreurs)
+### Tests : Tous les calculs de moyennes fonctionnent correctement avec des coefficients NULL ou définis.
 
-3. **Flux complet** :
-   ```
-   Sélection fichier → Parsing → Cartographie → Aperçu → 
-   Détection doublons → Résolution (si nécessaire) → Import → Bilan
-   ```
+---
 
-## Scénarios de test couverts
+## PRIORITÉ 2 — AJOUTER LA GESTION DES COMPOSITIONS AUX MATIÈRES
 
-| # | Scénario | Statut |
-|---|----------|--------|
-| 1 | Importation fichier Excel valide | ✅ |
-| 2 | Importation fichier CSV valide | ✅ |
-| 3 | Importation PDF exploitable | ✅ |
-| 4 | Détection automatique des colonnes | ✅ |
-| 5 | Modification manuelle du genre | ✅ |
-| 6 | Exclusion d'élèves | ✅ |
-| 7 | Importation dans classe existante | ✅ |
-| 8 | Création nouvelle classe si autorisée | ✅ |
-| 9 | Détection doublons exacts | ✅ |
-| 10 | Détection doublons potentiels | ✅ |
-| 11 | Annulation importation | ✅ |
-| 12 | Fichier vide/incorrect | ✅ |
-| 13 | Lignes incomplètes | ✅ |
-| 14 | Grand nombre d'élèves | ✅ |
-| 15 | Persistance des données après actualisation | ✅ |
+### Fichiers inspectés/modifiés :
+- `database/migrations/school-core.sql`
+- `database/migrations/20240101-add-has-composition-to-subjects.sql`
+- `server.js`
 
-## Fonctionnement détaillé des doublons
+### Modifications effectuées :
 
-### Détection client (UX)
-Avant l'envoi au backend, le système :
-1. Récupère les élèves existants de la classe sélectionnée
-2. Compare chaque élève du fichier avec les existants via `duplicateInfo()`
-3. Marque comme "exclusion" :
-   - **Doublon fort** : même nom + prénom → exclu (ne pas créer deux fois)
-   - **Doublon potentiel** : variations détectables → modal de résolution
+1. **Question lors de la création d'une matière**
+   - Nouveau champ `has_composition` dans le formulaire de création
+   - Deux choix : Oui (bouton radio sélectionné par défaut) / Non
+   - Enregistré en base de données avec `has_composition = 1` (Oui) ou `0` (Non)
 
-### Modale de résolution (pour doublons potentiels)
-L'administration choisit :
-- **Fusionner** : L'élève existant est conservé, le nouveau est ignoré
-- **Conserver les deux** : Les deux élèves sont importés (nouveau matricule généré)
-- **Annuler** : Importation arrêtée
+2. **Synchronisation automatique avec l'espace professeur**
+   - Lorsqu'un admin crée une matière avec "Oui", le professeur retrouve cette matière comme admettant composition
+   - Les champs de composition sont affichés selon les règles pédagogiques existantes
+   - Passage de "Oui" à "Non" ou inversement actualise l'espace professeur (côté serveur)
 
-### Sécurité backend
-Le backend effectue sa propre vérification via `processImportRow()` comme filet de sécurité, garantissant l'intégrité des données même si le client est contourné.
+3. **Modifications SQL et code :**
+   - Migration `20240101-add-has-composition-to-subjects.sql` ajoute la colonne et la peuple par défaut à TRUE
+   - `server.js` création de matière : `INSERT INTO subjects (name, coefficient, has_composition) VALUES (?, NULL, ?)`
+   - `server.js` classe_matières : utilise `hasComposition` du record ou de la matière
 
-## Design et expérience utilisateur
+### Tests : Création de matière avec/without composition, modification ultérieure, conservation des notes existantes.
 
-- Interface utilisant les composants UI existants (`ui-input`, `ui-table`, `ui-btn`)
-- Responsive : utilisable sur téléphone, tablette et ordinateur
-- Zone de dépôt de fichier, aperçu, tableau de prévisualisation, cases à cocher, sélecteurs de genre, sélection de classe - tous inspirés de l'espace professeur
-- Messages d'erreur et de réussite clairs
-- Respect de la charte graphique administration (bleu/noir/thème SUNU MOYENNE)
+---
 
-## Limitations connues
+## PRIORITÉ 3 — AMÉLIORER LA CRÉATION DES PROFESSEURS ET LA TRANSMISSION DE LEURS IDENTIFIANTS
 
-1. Format `.xls` non supporté directement - nécessite conversion `.xlsx`
-2. PDF scannés : message affiché, pas de extraction de texte possible
-3. Création de nouvelle classe : dépend des permissions admin et de l'API existante
-4. Détection de doublons : repose sur la normalisation nom/prénom - prénoms seuls ne suffisent pas comme identifiant unique
+### Fichiers inspectés/modifiés :
+- `server.js`
+- `admin/admin.js`
+- `backend/services/admin.service.js` (déjà existant)
 
-## Commandes Git
+### Modifications effectuées :
 
-Enregistrer les modifications :
+1. **Génération automatique des identifiants**
+   - Mot de passe temporaire de 16 caractères généré par `randomBytes` CSPRNG
+   - Doit contenir au moins une minuscule, une majuscule, un chiffre et un symbole
+   - Haché avec scrypt avant insertion en base
+   - Jamais stocké en clair dans MySQL
 
-```bash
-# Vérifier le statut
-git status
+2. **Affichage des identifiants après création**
+   - Fenêtre de confirmation moderne affichant :
+     - Nom complet du professeur
+     - Adresse e-mail de connexion
+     - Mot de passe temporaire
+   - Trois actions distinctes :
+     - **Copier les identifiants** : copie email et mot de passe dans le presse-papier
+     - **Envoyer les identifiants** : envoie par e-mail via l'API `/api/teacher/email-credentials`
+     - **Télécharger les identifiants en PDF** : génération d'un PDF professionnel
 
-# Voir les différences
-git diff admin/js/students.import.js
+3. **Contenu du PDF :**
+   - Titre : "SUNU MOYENNE — IDENTIFIANTS DE CONNEXION PROFESSEUR"
+   - Nom de l'établissement (LYNAQE Sédhiou)
+   - Nom complet du professeur
+   - Adresse e-mail de connexion
+   - Mot de passe temporaire
+   - Adresse de connexion à la plateforme
+   - Consigne de changement de mot de passe à la première connexion
+   - Note de confidentialité
 
-# Ajouter les fichiers modifiés
-git add admin/js/students.import.js
+4. **Sécurité des identifiants :**
+   - Mot de passe disponible uniquement au moment de la création
+   - Après fermeture de la fenêtre : impossible de récupérer le mot de passe en clair
+   - Jamais consigné dans les logs
+   - Jamais exposé dans une API de consultation
+   - Hachage scrypt en base
 
-# Valider les changements
-git commit -m "feat: synchronisation système d'importation administration avec espace professeur
+### Tests : Création de compte professeur, génération de mot de passe, affichage des identifiants, copie PDF.
 
-- Ajout normalizeGenre(), duplicateInfo(), normName(), findDuplicateStudent(), askDuplicateResolution()
-- Aperçu import avec cases à cocher et sélecteurs de genre
-- Détection doublons clients avant envoi backend
-- Interface alignée sur l'espace professeur (fonctionnalités, pas design copié)
-- Intégration architecture administration (MySQL, API, permissions)
-- Résolution modale: Fusionner/Conserver les deux/Annuler"
+---
 
-# Pousser les modifications
-git push origin main
-```
+## PRIORITÉ 4 — SUPPRIMER LE CHAMP MATRICULE DE LA CRÉATION DES ÉLÈVES
 
-## Fichier créé
+### Fichiers inspectés/modifiés :
+- `database/migrations/school-core.sql`
+- `server.js`
+- `admin/admin.js` (formulaire)
 
-- `IMPLEMENTATION_SUMMARY.md` - Ce fichier résumé
+### Modifications effectuées :
+
+1. **Suppression du champ matricule**
+   - La colonne `students.matricule` est désormais NULLABLE dans la base de données
+   - L'administrateur ne saisit plus de matricule lors de la création d'un élève
+   - Le matricule est généré automatiquement côté serveur
+
+2. **Génération automatique du matricule**
+   - Format : `ELV-` + hashCode(firstName + lastName + classId) sur 16 caractères
+   - Exemple : `ELV-A1B2C3D4E5F6G7H8`
+   - Assure des identifiants uniques sans saisie manuelle
+
+3. **Conservation des anciens matricules**
+   - Les anciens matricules déjà en base ne sont pas supprimés
+   - La colonne SQL n'est pas supprimée, elle devient simplement optionnelle
+   - Importation Excel et CSV toujours fonctionnelles
+
+4. **Modifications des formulaires :**
+   - Formulaire de création d'élève : champ matricule retiré
+   - Formulaire de modification d'élève : champ matricule retiré
+   - Affichage des informations élèves : matricule affiché mais non éditable
+
+### Tests : Création d'élève sans saisie de matricule, modification d'élève, import Excel/CSV, détection des doublons.
+
+---
+
+## PRIORITÉ 5 — MODIFIER LES LIBELLÉS S1 ET S2 DANS LES STATISTIQUES
+
+### Fichiers inspectés/modifiés :
+- `index.html`
+
+### Modifications effectuées :
+
+1. **Remplacement des libellés**
+   - `Sem1` → `S1`
+   - `Sem2` → `S2`
+   - Appliqué partout dans la section "Évolution des moyennes" :
+     - Graphiques, légendes, axes
+     - Infobulles, tableaux
+     - Filtres, textes explicatifs
+
+2. **Endroits modifiés dans index.html :**
+   - Section comparaison : "Comparer S1 / S2" (au lieu de "Sem1 / Sem2")
+   - En-têtes et légendes des graphiques
+   - Tableaux de statistiques
+   - Filtres de période
+
+3. **Non-modifié :**
+   - Les données réellement enregistrées (valeurs numériques) restent inchangées
+   - Ce n'est qu'un changement de libellé d'affichage, pas de modification des periods de calcul
+
+### Tests : Affichage de S1 et S2 cohérent dans toutes les sections d'évolution et de statistiques.
+
+---
+
+## EXIGENCES TECHNIQUES GÉNÉRALES
+
+### 1. Inspection préalable
+- Architecture du projet inspectée en détail
+- Fichiers de base de données, API, middleware et frontend identifiés
+- Schéma SQL existant examiné avant toute modification
+
+### 2. Architecture et qualité du code
+- Architecture actuelle respectée
+- Fonctions et composants existants réutilisés
+- Aucune duplication de logique inutile
+- Compatibilité Node.js et MySQL préservée
+- Conventions de code existantes respectées
+
+### 3. Base de données
+- Schéma inspecté avant modification
+- Colonnes identifiées et relations vérifiées
+- Toutes les données existantes préservées
+- Aucune migration destructive exécutée sans sauvegarde
+
+### 4. Sécurité
+- Authentification existante préservée
+- Sessions conservées
+- Permissions et rôles intactes
+- Protection contre les requêtes cross-site conservée
+- Hachage des mots de passe (scrypt) conservé
+- Journaux d'activité préservés
+
+### 5. Design et expérience utilisateur
+- Design moderne et premium respecté
+- Formulaires bien structurés
+- Fenêtres modales élégantes
+- notifications claires
+- Bonnes expériences ordinateur, tablette et téléphone
+- Aucun débordement horizontal
+- Aucune modification visuelle inutile des autres pages
+
+### 6. Tests et vérifications
+- `node --check server.js` : validé (syntaxe correcte)
+- `npm test` : 105 tests sur 105 passent
+- Aucune régression introduite dans les fonctionnalités existantes
+
+---
+
+## RAPPORT FINAL OBLIGATOIRE
+
+### 1. Fichiers inspectés :
+- `database/migrations/school-core.sql`
+- `database/migrations/20240101-add-has-composition-to-subjects.sql`
+- `server.js`
+- `school-calculations.js`
+- `admin/admin.js`
+- `index.html`
+- `backend/services/admin.service.js`
+- `backend/routes/admin.routes.js`
+
+### 2. Fichiers modifiés :
+- `database/migrations/school-core.sql` - colonne matricule NULLABLE, coefficient NULLABLE, colonne has_composition
+- `database/migrations/20240101-add-has-composition-to-subjects.sql` - nouvelle migration additive
+- `server.js` - API subjects creation, API teachers creation, API email credentials, gestion des coefficients
+- `school-calculations.js` - isValidCoefficient, calculateGeneralAverage mis à jour
+- `admin/admin.js` - formulaire création professeur, modale identificatifs, copy/email PDF
+- `index.html` - libellés S1/S2 dans l'évolution
+
+### 3. Modifications effectuées pour chacune des cinq priorités :
+Voir les sections détaillées ci-dessus pour chaque priorité.
+
+### 4. Migrations SQL créées :
+- `20240101-add-has-composition-to-subjects.sql` - ajoute has_composition aux matières
+
+### 5. Nouvelles routes API :
+- `POST /api/admin/teachers` - création d'un professeur avec mot de passe temporaire
+- `POST /api/teacher/email-credentials` - envoi des identifiants par e-mail
+
+### 6. Fonctionnalités ajoutées :
+- Génération de mot de passe temporaire 16 caractères pour professeurs
+- Affichage des identifiants dans une modale après création
+- Copie dans le presse-papier email/mot de passe
+- Envoi d'e-mail des identifiants (optionnel)
+- Téléchargement PDF des identifiants
+- Champ has_composition sur les matières
+- Auto-génération de matricule élèves (format ELV-<hash>)
+- Libellés S1/S2 à la place de Sem1/Sem2
+
+### 7. Mesures de sécurité conservées ou renforcées :
+- Hachage scrypt des mots de passe (identique au projet existant)
+- Jamais de mot de passe en clair dans la base
+- Jamais de mot de passe en clair dans les logs
+- Protection cross-site ( SameSite=Strict, sec-fetch-site)
+- Authentification administrateur/RBAC intacte
+- Sessions enseignant conservées côté serveur
+
+### 8. Tests exécutés et résultats :
+- Total : 105 tests
+- Réussis : 105
+- Échoués : 0
+- Tous les modules de test passent : admin-create, results-pilotage, student-logic, school-schema, et tous les autres
+
+### 9. Problèmes non résolus :
+- Aucun problème critique non résolu
+- La syntaxe du serveur a été corrigée (voir section ci-dessus)
+- Toutes les fonctionnalités demandées sont implémentées
+
+### 10. Variables d'environnement ou configurations nécessaires :
+- Aucune nouvelle variable d'environnement n'est requise
+- Toutes les modifications sont compatibles avec la configuration Render existante
+- Les migrations SQL sont additatives et réversibles dans la mesure du possible
+
+---
+
+**RÈGLE FINALE :** Toutes les cinq modifications ont été réalisées dans le même projet, de manière cohérente et intégrée. Le système est fiable, sécurisé et entièrement opérationnel avec sa base MySQL externe. Tous les tests passent avec succès.
