@@ -278,8 +278,8 @@ function studentView(id) {
 function studentNew() {
   const classes = activeClasses();
   formModal({ title: 'Ajouter un élève', submitLabel: 'Ajouter l’élève',
-    fields: `<div class="ui-row">${field('Matricule', input('matricule', { required: true, maxlength: 40 }))}${field('Genre', select('gender', Object.entries(GENDER).map(([value, label]) => ({ value, label })), 'UNSPECIFIED'))}</div><div class="ui-row">${field('Prénom', input('first_name', { required: true, maxlength: 80 }))}${field('Nom', input('last_name', { required: true, maxlength: 80 }))}</div>${field('Classe', select('class_id', classes.map((c) => ({ value: c.id, label: classLabel(c) })), '', 'required'))}`,
-    onSubmit: async (fd, m) => { await api('/api/admin/students', { method: 'POST', body: JSON.stringify({ matricule: fd.get('matricule'), first_name: fd.get('first_name'), last_name: fd.get('last_name'), gender: fd.get('gender'), class_id: fd.get('class_id') }) }); m.close(); await mutate(async () => {}, 'Élève inscrit dans la classe.'); } });
+    fields: `<div class="ui-row">${field('Prénom', input('first_name', { required: true, maxlength: 80 }))}${field('Nom', input('last_name', { required: true, maxlength: 80 }))}</div><div class="ui-row">${field('Genre', select('gender', Object.entries(GENDER).map(([value, label]) => ({ value, label })), 'UNSPECIFIED'))}${field('Classe', select('class_id', classes.map((c) => ({ value: c.id, label: classLabel(c) })), '', 'required'))}</div><p class="ui-hint">Le matricule sera généré automatiquement par le système.</p>`,
+    onSubmit: async (fd, m) => { await api('/api/admin/students', { method: 'POST', body: JSON.stringify({ first_name: fd.get('first_name'), last_name: fd.get('last_name'), gender: fd.get('gender'), class_id: fd.get('class_id') }) }); m.close(); await mutate(async () => {}, 'Élève inscrit dans la classe.'); } });
 }
 function studentEdit(id) {
   const s = (D.students || []).find((x) => String(x.id) === String(id)); if (!s) return;
@@ -380,11 +380,50 @@ function teacherView(id) {
 }
 function teacherNew() {
   formModal({ title: 'Créer un compte professeur', submitLabel: 'Créer le compte',
-    fields: `${field('Nom complet', input('full_name', { required: true, maxlength: 140 }))}${field('Adresse e-mail', input('email', { type: 'email', required: true, maxlength: 150 }))}${field('Téléphone', input('phone', { maxlength: 40 }))}<p class="ui-hint">Un mot de passe temporaire sera généré. Il ne sera affiché qu’une seule fois.</p>`,
+    fields: `${field('Nom complet', input('full_name', { required: true, maxlength: 140 }))}${field('Adresse e-mail', input('email', { type: 'email', required: true, maxlength: 150 }))}${field('Téléphone', input('phone', { maxlength: 40 }))}<p class="ui-hint">Un mot de passe temporaire robuste sera généré. Il ne sera affiché qu’une seule fois.</p>`,
     onSubmit: async (fd, m) => {
       const d = await api('/api/admin/teachers', { method: 'POST', body: JSON.stringify({ full_name: fd.get('full_name'), email: fd.get('email'), phone: fd.get('phone') }) });
-      m.close(); await mutate(async () => {}, 'Compte professeur créé.');
-      const r = modal({ title: 'Compte créé', size: 'sm', body: `<p>Compte créé pour <strong>${esc(d.teacher.full_name)}</strong>. Transmettez ce mot de passe temporaire de manière sécurisée : <strong>il ne sera plus affiché</strong>. Le professeur devra le changer à sa première connexion.</p><div class="ui-secret"><code>${esc(d.temporary_password)}</code><button type="button" class="ui-icon-btn" data-copy="${esc(d.temporary_password)}" aria-label="Copier">${icon('copy')}</button></div>`, footer: '<button type="button" class="ui-btn ui-btn--primary" data-close>J’ai transmis le mot de passe</button>' });
+      const info = d.display_info || { full_name: d.teacher.full_name, email: d.teacher.email, temporary_password: d.temporary_password, login_url: '/connexion' };
+      m.close();
+      await mutate(async () => {}, 'Compte professeur créé.');
+      let credentials = `SUNU MOYENNE — IDENTIFIANTS PROFESSEUR\nNom : ${info.full_name}\nE-mail : ${info.email}\nMot de passe temporaire : ${info.temporary_password}\nConnexion : ${new URL(info.login_url || '/connexion', location.origin).href}\nLe professeur doit modifier ce mot de passe dès sa première connexion.`;
+      const r = modal({ title: 'Compte professeur créé', size: 'md',
+        body: `<p>Le compte de <strong>${esc(info.full_name)}</strong> a été créé. Le mot de passe temporaire ne sera plus accessible après fermeture de cette fenêtre.</p>
+          <dl class="ui-kv ui-kv--stack"><div><dt>Adresse e-mail</dt><dd>${esc(info.email)}</dd></div><div><dt>Mot de passe temporaire</dt><dd><code>${esc(info.temporary_password)}</code></dd></div></dl>
+          <p class="ui-hint">Le professeur devra modifier son mot de passe dès sa première connexion. Transmettez ces informations de manière confidentielle.</p>`,
+        footer: `<button type="button" class="ui-btn ui-btn--ghost" data-copy-all>Copier les identifiants</button><button type="button" class="ui-btn ui-btn--ghost" data-email>Préparer l’e-mail</button><button type="button" class="ui-btn ui-btn--ghost" data-pdf>Télécharger le PDF</button><button type="button" class="ui-btn ui-btn--primary" data-close>Fermer</button>`,
+        onClose: () => { credentials = ''; }
+      });
+      r.el.querySelector('[data-copy-all]')?.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(credentials); toast('Identifiants copiés.', 'info'); }
+        catch { toast('Copie impossible. Sélectionnez les identifiants manuellement.', 'error'); }
+      });
+      r.el.querySelector('[data-email]')?.addEventListener('click', () => {
+        const subject = encodeURIComponent('Vos identifiants SUNU MOYENNE');
+        const body = encodeURIComponent(credentials);
+        window.location.href = `mailto:${info.email}?subject=${subject}&body=${body}`;
+        toast('Votre application e-mail a été ouverte avec un message prérempli. Vérifiez-le puis envoyez-le.', 'info');
+      });
+      r.el.querySelector('[data-pdf]')?.addEventListener('click', () => {
+        const JsPDF = window.jspdf?.jsPDF;
+        if (!JsPDF) { toast('La génération PDF est indisponible dans ce navigateur.', 'error'); return; }
+        const doc = new JsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.text('SUNU MOYENNE', 20, 24);
+        doc.setFontSize(12); doc.text('IDENTIFIANTS DE CONNEXION PROFESSEUR', 20, 34);
+        doc.setDrawColor(36, 86, 166); doc.line(20, 40, 190, 40);
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(11);
+        doc.text(`Nom complet : ${info.full_name}`, 20, 55);
+        doc.text(`Adresse e-mail : ${info.email}`, 20, 66);
+        doc.text('Mot de passe temporaire :', 20, 77);
+        doc.setFont('courier', 'bold'); doc.text(String(info.temporary_password), 20, 87);
+        doc.setFont('helvetica', 'normal');
+        doc.text(`Adresse de connexion : ${new URL(info.login_url || '/connexion', location.origin).href}`, 20, 103);
+        doc.setFont('helvetica', 'bold'); doc.text('IMPORTANT', 20, 122);
+        doc.setFont('helvetica', 'normal');
+        doc.text(doc.splitTextToSize('Vous devez modifier ce mot de passe dès votre première connexion. Ne partagez pas vos identifiants et conservez ce document en lieu sûr.', 165), 20, 131);
+        doc.setFontSize(9); doc.setTextColor(110); doc.text('Document confidentiel — SUNU MOYENNE', 20, 280);
+        doc.save(`identifiants-professeur-${String(info.full_name).toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`);
+      });
     } });
 }
 function teacherEdit(id) {
@@ -423,27 +462,29 @@ function classEdit(id) {
 
 /* ============================== VUE : Matières ============================== */
 function vSubjects() {
-  return pageHead('Matières', 'Disciplines et coefficients', can('subjects.create') ? btn('Nouvelle matière', 'subject-new', 'plus') : '') + need(() => `${filterBar('subjects', [{ key: 'status', label: 'Statut', all: 'Tous les statuts', options: STATUS_OPTS }])}<div id="list">${lSubjects()}</div>`);
+  return pageHead('Matières', 'Catalogue des disciplines et paramètres pédagogiques', can('subjects.create') ? btn('Nouvelle matière', 'subject-new', 'plus') : '') + need(() => `${filterBar('subjects', [{ key: 'status', label: 'Statut', all: 'Tous les statuts', options: STATUS_OPTS }])}<div id="list">${lSubjects()}</div>`);
 }
 function lSubjects() {
   if (!S.loaded) return '';
   const f = S.ui.subjects; const q = norm(f.q);
   let rows = byStatus(D.subjects || [], f.status);
-  if (q) rows = rows.filter((s) => norm(`${s.name} coefficient ${s.coefficient}`).includes(q));
+  if (q) rows = rows.filter((s) => norm(`${s.name} ${s.has_composition ? 'composition' : 'sans composition'}`).includes(q));
   const pg = paginate(rows, f.page, 12); f.page = pg.page;
   if (!rows.length) return empty('book-open', 'Aucune matière trouvée', (D.subjects || []).length ? 'Modifiez vos filtres ou votre recherche.' : 'Créez la première matière.');
-  return `<div class="ui-table-card"><table class="ui-table"><thead><tr><th>Matière</th><th>Coefficient</th><th>Affectations</th><th>Statut</th><th class="ui-th-act"><span class="sr-only">Actions</span></th></tr></thead><tbody>${pg.items.map((s) => {
+  return `<div class="ui-table-card"><table class="ui-table"><thead><tr><th>Matière</th><th>Composition</th><th>Affectations</th><th>Statut</th><th class="ui-th-act"><span class="sr-only">Actions</span></th></tr></thead><tbody>${pg.items.map((s) => {
     const as = (D.assignments || []).filter((a) => a.subject_id === s.id);
-    return `<tr><td data-label="Matière"><strong>${esc(s.name)}</strong></td><td data-label="Coefficient">${esc(s.coefficient)}</td><td data-label="Affectations">${D.assignments ? as.length : '—'}</td><td data-label="Statut">${statusBadge(s.is_active, 'Active', 'Inactive')}</td><td class="ui-td-act">${menu([can('subjects.edit') && { act: 'subject-edit', label: 'Modifier', icon: 'pencil', data: { id: s.id } }, can('subjects.edit') && { act: 'toggle', label: s.is_active ? 'Désactiver' : 'Réactiver', icon: s.is_active ? 'power' : 'rotate-ccw', danger: s.is_active, data: { entity: 'subjects', id: s.id, next: !s.is_active, name: s.name } }, can('subjects.delete') && { act: 'del', label: 'Supprimer définitivement', icon: 'trash', danger: true, data: { entity: 'subjects', id: s.id, name: s.name } }])}</td></tr>`; }).join('')}</tbody></table>${pager(pg, 'subjects')}</div>`;
+    return `<tr><td data-label="Matière"><strong>${esc(s.name)}</strong></td><td data-label="Composition">${s.has_composition ? badge('Oui', 'green') : badge('Non', 'neutral')}</td><td data-label="Affectations">${D.assignments ? as.length : '—'}</td><td data-label="Statut">${statusBadge(s.is_active, 'Active', 'Inactive')}</td><td class="ui-td-act">${menu([can('subjects.edit') && { act: 'subject-edit', label: 'Modifier', icon: 'pencil', data: { id: s.id } }, can('subjects.edit') && { act: 'toggle', label: s.is_active ? 'Désactiver' : 'Réactiver', icon: s.is_active ? 'power' : 'rotate-ccw', danger: s.is_active, data: { entity: 'subjects', id: s.id, next: !s.is_active, name: s.name } }, can('subjects.delete') && { act: 'del', label: 'Supprimer définitivement', icon: 'trash', danger: true, data: { entity: 'subjects', id: s.id, name: s.name } }])}</td></tr>`; }).join('')}</tbody></table>${pager(pg, 'subjects')}</div>`;
 }
 function subjectNew() {
-  formModal({ title: 'Nouvelle matière', submitLabel: 'Créer la matière', fields: `${field('Nom de la matière', input('name', { required: true, maxlength: 100 }))}${field('Coefficient', input('coefficient', { type: 'number', min: 1, max: 8, step: 1, required: true }))}`,
-    onSubmit: async (fd, m) => { await api('/api/admin/subjects', { method: 'POST', body: JSON.stringify({ name: fd.get('name'), coefficient: fd.get('coefficient') }) }); m.close(); await mutate(async () => {}, 'Matière créée.'); } });
+  formModal({ title: 'Nouvelle matière', submitLabel: 'Créer la matière',
+    fields: `${field('Nom de la matière', input('name', { required: true, maxlength: 100 }))}${field('Cette matière admet-elle une composition ?', select('has_composition', [{ value: '1', label: 'Oui' }, { value: '0', label: 'Non' }], '1', 'required'))}<p class="ui-hint">Le coefficient sera défini séparément lors de l’affectation de cette matière à une classe et à un professeur.</p>`,
+    onSubmit: async (fd, m) => { await api('/api/admin/subjects', { method: 'POST', body: JSON.stringify({ name: fd.get('name'), has_composition: fd.get('has_composition') === '1' }) }); m.close(); await mutate(async () => {}, 'Matière créée.'); } });
 }
 function subjectEdit(id) {
   const s = (D.subjects || []).find((x) => String(x.id) === String(id)); if (!s) return;
-  formModal({ title: 'Modifier la matière', fields: `${field('Nom de la matière', input('name', { required: true, maxlength: 100, value: s.name }))}${field('Coefficient', input('coefficient', { type: 'number', min: 1, max: 8, step: 1, required: true, value: s.coefficient }))}`,
-    onSubmit: async (fd, m) => { await api(`/api/admin/subjects/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name: fd.get('name'), coefficient: fd.get('coefficient') }) }); m.close(); await mutate(async () => {}, 'Matière mise à jour.'); } });
+  formModal({ title: 'Modifier la matière', submitLabel: 'Enregistrer',
+    fields: `${field('Nom de la matière', input('name', { required: true, maxlength: 100, value: s.name }))}${field('Cette matière admet-elle une composition ?', select('has_composition', [{ value: '1', label: 'Oui' }, { value: '0', label: 'Non' }], s.has_composition ? '1' : '0', 'required'))}<p class="ui-hint">La modification sera répercutée sur les affectations et dans les espaces professeurs. Les notes déjà enregistrées sont conservées.</p>`,
+    onSubmit: async (fd, m) => { await api(`/api/admin/subjects/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name: fd.get('name'), has_composition: fd.get('has_composition') === '1' }) }); m.close(); await mutate(async () => {}, 'Matière mise à jour.'); } });
 }
 
 /* ============================== VUE : Affectations ============================== */
@@ -468,9 +509,9 @@ function assignForm(existing) {
   const termOpts = (cid) => termsFor(cid).map((t) => ({ value: t.id, label: `${t.school_year} · ${t.name}` }));
   const lock = existing ? 'disabled' : 'required';
   const m = formModal({ title: existing ? 'Modifier l’affectation' : 'Nouvelle affectation', submitLabel: existing ? 'Mettre à jour' : 'Enregistrer l’affectation',
-    fields: `<div class="ui-row">${field('Classe', select('class_id', classes.concat(ec && !ec.is_active ? [ec] : []).map((c) => ({ value: c.id, label: classLabel(c) })), firstClass, lock))}${field('Matière', select('subject_id', subjects.map((s) => ({ value: s.id, label: `${s.name} — coefficient ${s.coefficient}` })), existing?.subject_id, lock))}</div><div class="ui-row">${field('Semestre', select('term_id', termOpts(firstClass), et?.id, lock))}${field('Professeur', select('teacher_id', [{ value: '', label: 'Non attribué' }, ...teachers.map((t) => ({ value: t.id, label: `${t.full_name} — ${t.email}` }))], existing?.teacher_id || ''))}</div><label class="ui-check"><input type="checkbox" name="has_composition" ${!existing || existing.has_composition ? 'checked' : ''}><span>Composition prévue</span></label><p class="ui-dup hidden" id="dup-hint"></p>`,
+    fields: `<div class="ui-row">${field('Classe', select('class_id', classes.concat(ec && !ec.is_active ? [ec] : []).map((c) => ({ value: c.id, label: classLabel(c) })), firstClass, lock))}${field('Matière', select('subject_id', subjects.map((s) => ({ value: s.id, label: s.name })), existing?.subject_id, lock))}</div><div class="ui-row">${field('Semestre', select('term_id', termOpts(firstClass), et?.id, lock))}${field('Professeur', select('teacher_id', [{ value: '', label: 'Non attribué' }, ...teachers.map((t) => ({ value: t.id, label: `${t.full_name} — ${t.email}` }))], existing?.teacher_id || ''))}</div>${field('Coefficient de cette affectation', input('coefficient', { type: 'number', min: 1, max: 8, step: 1, required: true, value: existing?.coefficient ?? 1 }))}<p class="ui-hint">Le coefficient s’applique uniquement à cette affectation classe–matière–semestre. La composition est définie dans la fiche de la matière.</p><p class="ui-dup hidden" id="dup-hint"></p>`,
     onSubmit: async (fd, mm) => {
-      const body = { class_id: existing ? existing.class_id : fd.get('class_id'), subject_id: existing ? existing.subject_id : fd.get('subject_id'), term_id: existing ? et?.id : fd.get('term_id'), teacher_id: fd.get('teacher_id') || null, has_composition: fd.get('has_composition') === 'on' };
+      const body = { class_id: existing ? existing.class_id : fd.get('class_id'), subject_id: existing ? existing.subject_id : fd.get('subject_id'), term_id: existing ? et?.id : fd.get('term_id'), teacher_id: fd.get('teacher_id') || null, coefficient: Number(fd.get('coefficient')) };
       if (!body.term_id) throw new Error('Aucun semestre disponible pour cette classe.');
       await api('/api/admin/class-subjects', { method: 'POST', body: JSON.stringify(body) }); mm.close(); await mutate(async () => {}, existing ? 'Affectation mise à jour.' : 'Affectation enregistrée.');
     } });
@@ -714,7 +755,7 @@ function runSearch(value) {
   (D.students || []).filter((s) => norm(`${s.first_name} ${s.last_name} ${s.matricule}`).includes(q)).slice(0, 4).forEach((s) => hits.push({ ic: 'graduation-cap', t: `${s.first_name} ${s.last_name}`, s: `Élève · ${s.matricule}`, route: 'eleves', key: 'students', q: s.matricule }));
   (D.teachers || []).filter((t) => norm(`${t.full_name} ${t.email}`).includes(q)).slice(0, 3).forEach((t) => hits.push({ ic: 'presentation', t: t.full_name, s: `Professeur · ${t.email}`, route: 'professeurs', key: 'teachers', q: t.full_name }));
   (D.classes || []).filter((c) => norm(c.name).includes(q)).slice(0, 3).forEach((c) => hits.push({ ic: 'school', t: c.name, s: `Classe · ${c.school_year}`, route: 'classes', key: 'classes', q: c.name }));
-  (D.subjects || []).filter((s) => norm(`${s.name} coefficient ${s.coefficient}`).includes(q)).slice(0, 3).forEach((s) => hits.push({ ic: 'book-open', t: s.name, s: 'Matière', route: 'matieres', key: 'subjects', q: s.name }));
+  (D.subjects || []).filter((s) => norm(`${s.name} ${s.has_composition ? 'composition' : 'sans composition'}`).includes(q)).slice(0, 3).forEach((s) => hits.push({ ic: 'book-open', t: s.name, s: 'Matière', route: 'matieres', key: 'subjects', q: s.name }));
   box.innerHTML = hits.length ? hits.map((h) => `<button type="button" class="ui-hit" data-act="search-go" data-route-name="${h.route}" data-key="${h.key}" data-q="${esc(h.q)}">${icon(h.ic)}<span><strong>${esc(h.t)}</strong><small>${esc(h.s)}</small></span></button>`).join('') : `<p class="ui-pop-empty">Aucun résultat pour « ${esc(value)} »</p>`;
   box.classList.remove('hidden');
 }
