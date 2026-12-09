@@ -115,7 +115,7 @@ export async function getResultsPilotage(db, params = {}) {
 
   const [assignments] = await db.execute(
     `SELECT cs.id AS class_subject_id,cs.class_id,cs.term_id,s.id AS subject_id,s.name AS subject_name,
-      cs.coefficient AS coefficient,cs.has_composition
+      s.coefficient,cs.coefficient AS assigned_coefficient,cs.has_composition
      FROM class_subjects cs
      JOIN subjects s ON s.id=cs.subject_id
      WHERE cs.class_id IN (${classIds.map(() => '?').join(',')})
@@ -380,7 +380,7 @@ async function getEvolution(db, yearId, classIds) {
       [yearId, ...classIds]
     );
     const [assignments] = await db.execute(
-      `SELECT cs.id AS class_subject_id,cs.class_id,s.id AS subject_id,cs.coefficient,s.name AS subject_name,cs.has_composition
+      `SELECT cs.id AS class_subject_id,cs.class_id,s.id AS subject_id,s.coefficient,s.name AS subject_name,cs.has_composition
        FROM class_subjects cs JOIN subjects s ON s.id=cs.subject_id
        WHERE cs.class_id IN (${classIds.map(() => '?').join(',')}) AND cs.term_id=? AND cs.is_active=TRUE`,
       [...classIds, term.id]

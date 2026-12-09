@@ -1,0 +1,16 @@
+SUNU MOYENNE — ARCHIVE AVEC MIGRATION
+
+Le fichier SQL a été ajouté à :
+database/migrations/20261209-add-composition-columns.sql
+
+IMPORTANT :
+1. Cette archive contient le code du site et le fichier de migration.
+2. Le fichier .env contenant des paramètres/identifiants privés a volontairement été exclu.
+   Conservez votre .env local actuel ; ne le publiez jamais sur GitHub.
+3. Avant de déployer le code, faites une sauvegarde de la base Aiven.
+4. Ouvrez le fichier SQL dans DBeaver, sélectionnez la base utilisée par Render et exécutez-le.
+5. Vérifiez que les colonnes has_composition apparaissent pour subjects et class_subjects.
+6. Ensuite, vous pouvez envoyer les fichiers du projet sur GitHub et laisser Render déployer.
+
+Le script est conçu pour ajouter les colonnes uniquement si elles sont absentes.
+Il ne supprime aucune table ni aucune donnée.
