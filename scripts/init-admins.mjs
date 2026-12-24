@@ -19,8 +19,15 @@ if (initialPasswords.principal === initialPasswords.pedagogical) {
   process.exit(1);
 }
 const dbName = String(process.env.DB_NAME || '');
-if (process.env.ALLOW_ADMIN_INIT_TEST !== 'YES' || !/(?:^|[_-])(test|dev|local)(?:$|[_-])/i.test(dbName) || /^defaultdb$/i.test(dbName)) {
-  console.error('Initialisation bloquée : cette version du script est réservée à une base de TEST.');
+const dbHost = String(process.env.DB_HOST || '').toLowerCase();
+const isTestDatabase = process.env.ALLOW_ADMIN_INIT_TEST === 'YES'
+  && /(?:^|[_-])(test|dev|local)(?:$|[_-])/i.test(dbName)
+  && !/^defaultdb$/i.test(dbName);
+const isApprovedTiDBProduction = process.env.ALLOW_ADMIN_INIT_PRODUCTION === 'YES'
+  && dbName === 'sunu_moyenne'
+  && dbHost.endsWith('.tidbcloud.com');
+if (!isTestDatabase && !isApprovedTiDBProduction) {
+  console.error('Initialisation bloquée : autorise explicitement la base de test ou la base TiDB sunu_moyenne.');
   process.exit(1);
 }
 const required = ['DB_HOST','DB_USER','DB_NAME'];
