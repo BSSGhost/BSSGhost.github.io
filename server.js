@@ -529,7 +529,7 @@ async function teacherApi(req, res, url) {
               );
               subjectId = created.insertId;
             }
-            const [subjectDefinition] = await connection.execute('SELECT coefficient, has_composition FROM subjects WHERE id=? LIMIT 1',[subjectId]);
+            const [subjectDefinition] = await connection.execute('SELECT has_composition FROM subjects WHERE id=? LIMIT 1',[subjectId]);
             const hasComposition = Boolean(subjectDefinition[0]?.has_composition);
             const coefficient = Number(record.coefficient ?? 1);
             if (!isValidCoefficient(coefficient)) throw new Error('coefficient_invalide');
