@@ -12,7 +12,7 @@ test('création de matière : aucun coefficient, choix composition obligatoire',
   assert.match(block, /Cette matière admet-elle une composition/);
   assert.match(block, /has_composition/);
   assert.doesNotMatch(block, /field\('Coefficient'/);
-  assert.match(server, /INSERT INTO subjects \(name, coefficient, has_composition\) VALUES \(\?, 1\.00, \?\)/);
+  assert.match(server, /INSERT INTO subjects \(name, coefficient, has_composition\) VALUES \(\?, NULL, \?\)/);
 });
 
 test('coefficient saisi et enregistré sur chaque affectation', () => {
@@ -21,14 +21,13 @@ test('coefficient saisi et enregistré sur chaque affectation', () => {
   assert.match(server, /const coefficient=Number\(body\.coefficient\)/);
   assert.match(server, /class_subjects \(class_id,subject_id,term_id,teacher_id,coefficient,has_composition\)/);
   assert.match(server, /cs\.coefficient/);
-  assert.match(pilotage, /cs\.coefficient AS coefficient/);
-  assert.match(pilotage, /cs\.coefficient AS coefficient/);
+  assert.match(pilotage, /cs\.coefficient,s\.has_composition/);
 });
 
 test('composition synchronisée vers les affectations et l’espace professeur', () => {
   assert.match(server, /UPDATE class_subjects SET has_composition=\? WHERE subject_id=\?/);
-  assert.match(server, /cs\.has_composition/);
-  assert.match(server, /subjectDefinition\[0\]\?\.has_composition \?\? Boolean\(record\.composition\)/);
+  assert.match(server, /s\.has_composition/);
+  assert.match(server, /const hasComposition = Boolean\(subjectDefinition\[0\]\?\.has_composition\)/);
 });
 
 test('création professeur : copie, préparation e-mail et téléchargement PDF', () => {
