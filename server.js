@@ -434,7 +434,7 @@ async function teacherApi(req, res, url) {
       }));
       const [terms] = await db.execute('SELECT id,name FROM terms WHERE school_year_id=?', [classRow.school_year_id]);
       const termIds = Object.fromEntries(terms.map((term) => [term.name,term.id]));
-      const [assignments] = await db.execute(`SELECT cs.id,cs.term_id,t.name AS term_name,s.coefficient,cs.has_composition,s.name AS subject_name
+      const [assignments] = await db.execute(`SELECT cs.id,cs.term_id,t.name AS term_name,cs.coefficient,s.has_composition,s.name AS subject_name
         FROM class_subjects cs JOIN subjects s ON s.id=cs.subject_id JOIN terms t ON t.id=cs.term_id
         WHERE cs.class_id=? AND cs.teacher_id=? AND cs.is_active=TRUE ORDER BY t.name,s.name`, [classRow.id,teacher.id]);
       for (const assignment of assignments) {
@@ -530,9 +530,8 @@ async function teacherApi(req, res, url) {
               subjectId = created.insertId;
             }
             const [subjectDefinition] = await connection.execute('SELECT coefficient, has_composition FROM subjects WHERE id=? LIMIT 1',[subjectId]);
-            const subjectCoeff = subjectDefinition[0]?.coefficient;
-            const hasComposition = subjectDefinition[0]?.has_composition || Boolean(record.composition);
-            const coefficient = Number(subjectCoeff ?? record.coefficient ?? 1);
+            const hasComposition = Boolean(subjectDefinition[0]?.has_composition);
+            const coefficient = Number(record.coefficient ?? 1);
             if (!isValidCoefficient(coefficient)) throw new Error('coefficient_invalide');
             const [existingAssignment] = await connection.execute('SELECT id,teacher_id FROM class_subjects WHERE class_id=? AND subject_id=? AND term_id=? LIMIT 1',[classId,subjectId,termId]);
             if (existingAssignment.length && existingAssignment[0].teacher_id && Number(existingAssignment[0].teacher_id) !== Number(teacher.id)) throw new Error('matiere_deja_attribuee');
