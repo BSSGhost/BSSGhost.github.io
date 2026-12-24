@@ -948,7 +948,7 @@ async function adminApi(req, res, url) {
     if (!can('classes.view')) return json(res, 403, { error: 'droits_insuffisants' });
     const [rows] = await db.execute(`SELECT c.id,c.name,c.level,c.is_active,c.school_year_id,y.label AS school_year,
       COUNT(DISTINCT e.id) AS student_count FROM classes c JOIN school_years y ON y.id=c.school_year_id
-      LEFT JOIN enrollments e ON e.class_id=c.id AND e.status='ACTIVE' GROUP BY c.id ORDER BY y.label DESC,c.name`);
+      LEFT JOIN enrollments e ON e.class_id=c.id AND e.status='ACTIVE' GROUP BY c.id,c.name,c.level,c.is_active,c.school_year_id,y.label ORDER BY y.label DESC,c.name`);
     return json(res, 200, { classes: rows });
   }
   if (req.method === 'POST' && url.pathname === '/api/admin/classes') {
