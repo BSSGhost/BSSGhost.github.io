@@ -115,7 +115,7 @@ export async function getResultsPilotage(db, params = {}) {
 
   const [assignments] = await db.execute(
     `SELECT cs.id AS class_subject_id,cs.class_id,cs.term_id,s.id AS subject_id,s.name AS subject_name,
-      s.coefficient,cs.coefficient AS assigned_coefficient,cs.has_composition
+      cs.coefficient,s.has_composition
      FROM class_subjects cs
      JOIN subjects s ON s.id=cs.subject_id
      WHERE cs.class_id IN (${classIds.map(() => '?').join(',')})
