@@ -423,27 +423,27 @@ function classEdit(id) {
 
 /* ============================== VUE : Matières ============================== */
 function vSubjects() {
-  return pageHead('Matières', 'Disciplines et coefficients', can('subjects.create') ? btn('Nouvelle matière', 'subject-new', 'plus') : '') + need(() => `${filterBar('subjects', [{ key: 'status', label: 'Statut', all: 'Tous les statuts', options: STATUS_OPTS }])}<div id="list">${lSubjects()}</div>`);
+  return pageHead('Matières', 'Disciplines et modalités d’évaluation', can('subjects.create') ? btn('Nouvelle matière', 'subject-new', 'plus') : '') + need(() => `${filterBar('subjects', [{ key: 'status', label: 'Statut', all: 'Tous les statuts', options: STATUS_OPTS }])}<div id="list">${lSubjects()}</div>`);
 }
 function lSubjects() {
   if (!S.loaded) return '';
   const f = S.ui.subjects; const q = norm(f.q);
   let rows = byStatus(D.subjects || [], f.status);
-  if (q) rows = rows.filter((s) => norm(`${s.name} coefficient ${s.coefficient}`).includes(q));
+  if (q) rows = rows.filter((s) => norm(`${s.name} ${s.has_composition ? 'composition' : 'sans composition'}`).includes(q));
   const pg = paginate(rows, f.page, 12); f.page = pg.page;
   if (!rows.length) return empty('book-open', 'Aucune matière trouvée', (D.subjects || []).length ? 'Modifiez vos filtres ou votre recherche.' : 'Créez la première matière.');
-  return `<div class="ui-table-card"><table class="ui-table"><thead><tr><th>Matière</th><th>Coefficient</th><th>Affectations</th><th>Statut</th><th class="ui-th-act"><span class="sr-only">Actions</span></th></tr></thead><tbody>${pg.items.map((s) => {
+  return `<div class="ui-table-card"><table class="ui-table"><thead><tr><th>Matière</th><th>Composition</th><th>Affectations</th><th>Statut</th><th class="ui-th-act"><span class="sr-only">Actions</span></th></tr></thead><tbody>${pg.items.map((s) => {
     const as = (D.assignments || []).filter((a) => a.subject_id === s.id);
-    return `<tr><td data-label="Matière"><strong>${esc(s.name)}</strong></td><td data-label="Coefficient">${esc(s.coefficient)}</td><td data-label="Affectations">${D.assignments ? as.length : '—'}</td><td data-label="Statut">${statusBadge(s.is_active, 'Active', 'Inactive')}</td><td class="ui-td-act">${menu([can('subjects.edit') && { act: 'subject-edit', label: 'Modifier', icon: 'pencil', data: { id: s.id } }, can('subjects.edit') && { act: 'toggle', label: s.is_active ? 'Désactiver' : 'Réactiver', icon: s.is_active ? 'power' : 'rotate-ccw', danger: s.is_active, data: { entity: 'subjects', id: s.id, next: !s.is_active, name: s.name } }, can('subjects.delete') && { act: 'del', label: 'Supprimer définitivement', icon: 'trash', danger: true, data: { entity: 'subjects', id: s.id, name: s.name } }])}</td></tr>`; }).join('')}</tbody></table>${pager(pg, 'subjects')}</div>`;
+    return `<tr><td data-label="Matière"><strong>${esc(s.name)}</strong></td><td data-label="Composition">${s.has_composition ? badge('Oui', 'green') : badge('Non', 'gray')}</td><td data-label="Affectations">${D.assignments ? as.length : '—'}</td><td data-label="Statut">${statusBadge(s.is_active, 'Active', 'Inactive')}</td><td class="ui-td-act">${menu([can('subjects.edit') && { act: 'subject-edit', label: 'Modifier', icon: 'pencil', data: { id: s.id } }, can('subjects.edit') && { act: 'toggle', label: s.is_active ? 'Désactiver' : 'Réactiver', icon: s.is_active ? 'power' : 'rotate-ccw', danger: s.is_active, data: { entity: 'subjects', id: s.id, next: !s.is_active, name: s.name } }, can('subjects.delete') && { act: 'del', label: 'Supprimer définitivement', icon: 'trash', danger: true, data: { entity: 'subjects', id: s.id, name: s.name } }])}</td></tr>`; }).join('')}</tbody></table>${pager(pg, 'subjects')}</div>`;
 }
 function subjectNew() {
-  formModal({ title: 'Nouvelle matière', submitLabel: 'Créer la matière', fields: `${field('Nom de la matière', input('name', { required: true, maxlength: 100 }))}${field('Coefficient', input('coefficient', { type: 'number', min: 1, max: 8, step: 1, required: true }))}`,
-    onSubmit: async (fd, m) => { await api('/api/admin/subjects', { method: 'POST', body: JSON.stringify({ name: fd.get('name'), coefficient: fd.get('coefficient') }) }); m.close(); await mutate(async () => {}, 'Matière créée.'); } });
+  formModal({ title: 'Nouvelle matière', submitLabel: 'Créer la matière', fields: `${field('Nom de la matière', input('name', { required: true, maxlength: 100 }))}${field('Cette matière comporte-t-elle une composition ?', select('has_composition', [{ value: 'true', label: 'Oui' }, { value: 'false', label: 'Non' }], 'true', 'required'))}`,
+    onSubmit: async (fd, m) => { await api('/api/admin/subjects', { method: 'POST', body: JSON.stringify({ name: fd.get('name'), has_composition: fd.get('has_composition') === 'true' }) }); m.close(); await mutate(async () => {}, 'Matière créée.'); } });
 }
 function subjectEdit(id) {
   const s = (D.subjects || []).find((x) => String(x.id) === String(id)); if (!s) return;
-  formModal({ title: 'Modifier la matière', fields: `${field('Nom de la matière', input('name', { required: true, maxlength: 100, value: s.name }))}${field('Coefficient', input('coefficient', { type: 'number', min: 1, max: 8, step: 1, required: true, value: s.coefficient }))}`,
-    onSubmit: async (fd, m) => { await api(`/api/admin/subjects/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name: fd.get('name'), coefficient: fd.get('coefficient') }) }); m.close(); await mutate(async () => {}, 'Matière mise à jour.'); } });
+  formModal({ title: 'Modifier la matière', fields: `${field('Nom de la matière', input('name', { required: true, maxlength: 100, value: s.name }))}${field('Cette matière comporte-t-elle une composition ?', select('has_composition', [{ value: 'true', label: 'Oui' }, { value: 'false', label: 'Non' }], s.has_composition ? 'true' : 'false', 'required'))}`,
+    onSubmit: async (fd, m) => { await api(`/api/admin/subjects/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name: fd.get('name'), has_composition: fd.get('has_composition') === 'true' }) }); m.close(); await mutate(async () => {}, 'Matière mise à jour.'); } });
 }
 
 /* ============================== VUE : Affectations ============================== */
@@ -468,9 +468,9 @@ function assignForm(existing) {
   const termOpts = (cid) => termsFor(cid).map((t) => ({ value: t.id, label: `${t.school_year} · ${t.name}` }));
   const lock = existing ? 'disabled' : 'required';
   const m = formModal({ title: existing ? 'Modifier l’affectation' : 'Nouvelle affectation', submitLabel: existing ? 'Mettre à jour' : 'Enregistrer l’affectation',
-    fields: `<div class="ui-row">${field('Classe', select('class_id', classes.concat(ec && !ec.is_active ? [ec] : []).map((c) => ({ value: c.id, label: classLabel(c) })), firstClass, lock))}${field('Matière', select('subject_id', subjects.map((s) => ({ value: s.id, label: `${s.name} — coefficient ${s.coefficient}` })), existing?.subject_id, lock))}</div><div class="ui-row">${field('Semestre', select('term_id', termOpts(firstClass), et?.id, lock))}${field('Professeur', select('teacher_id', [{ value: '', label: 'Non attribué' }, ...teachers.map((t) => ({ value: t.id, label: `${t.full_name} — ${t.email}` }))], existing?.teacher_id || ''))}</div><label class="ui-check"><input type="checkbox" name="has_composition" ${!existing || existing.has_composition ? 'checked' : ''}><span>Composition prévue</span></label><p class="ui-dup hidden" id="dup-hint"></p>`,
+    fields: `<div class="ui-row">${field('Classe', select('class_id', classes.concat(ec && !ec.is_active ? [ec] : []).map((c) => ({ value: c.id, label: classLabel(c) })), firstClass, lock))}${field('Matière', select('subject_id', subjects.map((s) => ({ value: s.id, label: s.name })), existing?.subject_id, lock))}</div><div class="ui-row">${field('Semestre', select('term_id', termOpts(firstClass), et?.id, lock))}${field('Professeur', select('teacher_id', [{ value: '', label: 'Non attribué' }, ...teachers.map((t) => ({ value: t.id, label: `${t.full_name} — ${t.email}` }))], existing?.teacher_id || ''))}</div>${field('Coefficient de cette matière dans cette classe', input('coefficient', { type: 'number', min: 1, max: 8, step: 1, required: true, value: existing?.coefficient ?? 1 }))}<p class="ui-hint">Le coefficient est propre à cette affectation et peut varier d’une classe à l’autre.</p><p class="ui-dup hidden" id="dup-hint"></p>`,
     onSubmit: async (fd, mm) => {
-      const body = { class_id: existing ? existing.class_id : fd.get('class_id'), subject_id: existing ? existing.subject_id : fd.get('subject_id'), term_id: existing ? et?.id : fd.get('term_id'), teacher_id: fd.get('teacher_id') || null, has_composition: fd.get('has_composition') === 'on' };
+      const body = { class_id: existing ? existing.class_id : fd.get('class_id'), subject_id: existing ? existing.subject_id : fd.get('subject_id'), term_id: existing ? et?.id : fd.get('term_id'), teacher_id: fd.get('teacher_id') || null, coefficient: fd.get('coefficient') };
       if (!body.term_id) throw new Error('Aucun semestre disponible pour cette classe.');
       await api('/api/admin/class-subjects', { method: 'POST', body: JSON.stringify(body) }); mm.close(); await mutate(async () => {}, existing ? 'Affectation mise à jour.' : 'Affectation enregistrée.');
     } });
