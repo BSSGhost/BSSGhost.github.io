@@ -21,18 +21,25 @@ function mentionForAverage(value) {
   return { label: 'Travail excellent', cls: 'top' };
 }
 
-function drawPdfHeader(doc, data, student, schoolYear, continuation = false) {
+async function getLynaqeLogoDataUrl() {
+  const response = await fetch('/LYNAQE.png', { cache: 'force-cache' });
+  if (!response.ok) throw new Error('Impossible de charger le logo du LYNAQE.');
+  const blob = await response.blob();
+  return await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Impossible de lire le logo du LYNAQE.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function drawPdfHeader(doc, data, student, schoolYear, logoData, continuation = false) {
   const pageWidth = 210;
   doc.setFillColor(18, 35, 58);
   doc.rect(0, 0, pageWidth, 43, 'F');
   doc.setFillColor(25, 130, 119);
   doc.rect(0, 43, pageWidth, 3, 'F');
-  doc.setFillColor(226, 181, 91);
-  doc.circle(23, 21, 10, 'F');
-  doc.setTextColor(18, 35, 58);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.text('L', 23, 25, { align: 'center' });
+  doc.addImage(logoData, 'PNG', 13, 10, 20, 20);
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(13);
   doc.text('LYNAQE DE SÉDHIOU', 39, 17);
@@ -86,8 +93,8 @@ function drawTableHeading(doc, y) {
   doc.text('MOY.', 192, y + 5.8, { align: 'right' });
 }
 
-function drawStudentPdf(doc, data, student, rank, schoolYear) {
-  let y = drawPdfHeader(doc, data, student, schoolYear);
+function drawStudentPdf(doc, data, student, rank, schoolYear, logoData) {
+  let y = drawPdfHeader(doc, data, student, schoolYear, logoData);
   const average = student.general_average === null || student.general_average === undefined ? null : Number(student.general_average);
   const mention = mentionForAverage(average);
 
@@ -125,7 +132,7 @@ function drawStudentPdf(doc, data, student, rank, schoolYear) {
   for (let index = 0; index < subjects.length; index += 1) {
     if (y > 255) {
       doc.addPage();
-      y = drawPdfHeader(doc, data, student, schoolYear, true);
+      y = drawPdfHeader(doc, data, student, schoolYear, logoData, true);
       drawTableHeading(doc, y);
       y += 9;
     }
@@ -179,7 +186,7 @@ function rankFor(results, student) {
   return results.filter((row) => row.general_average !== null && Number(row.general_average) > Number(student.general_average)).length + 1;
 }
 
-function downloadPdf(data, student, schoolYear = '') {
+async function downloadPdf(data, student, schoolYear = '') {
   const jsPDF = window.jspdf?.jsPDF;
   if (!jsPDF) {
     window.print();
@@ -188,11 +195,12 @@ function downloadPdf(data, student, schoolYear = '') {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const name = `${student.first_name || ''} ${student.last_name || ''}`.trim();
   doc.setProperties({ title: `Bulletin scolaire - ${name}`, subject: `${data.class} - ${data.term}`, author: 'SUNU MOYENNE - LYNAQE de Sédhiou' });
-  drawStudentPdf(doc, data, student, rankFor(data.results, student), schoolYear);
+  const logoData = await getLynaqeLogoDataUrl();
+  drawStudentPdf(doc, data, student, rankFor(data.results, student), schoolYear, logoData);
   doc.save(`bulletin_${name.replace(/[^a-z0-9]+/gi, '_')}.pdf`);
 }
 
-export function downloadClassBulletins(data, { schoolYear = '', className = '', termName = '' } = {}) {
+export async function downloadClassBulletins(data, { schoolYear = '', className = '', termName = '' } = {}) {
   const jsPDF = window.jspdf?.jsPDF;
   if (!jsPDF) throw new Error('La génération PDF n’est pas disponible dans ce navigateur.');
   const results = Array.isArray(data?.results) ? data.results : [];
@@ -200,9 +208,10 @@ export function downloadClassBulletins(data, { schoolYear = '', className = '', 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const payload = { ...data, class: className || data.class, term: termName || data.term };
   doc.setProperties({ title: `Bulletins de ${payload.class} - ${payload.term}`, subject: `Année scolaire ${schoolYear}`, author: 'SUNU MOYENNE - LYNAQE de Sédhiou' });
+  const logoData = await getLynaqeLogoDataUrl();
   results.forEach((student, index) => {
     if (index > 0) doc.addPage();
-    drawStudentPdf(doc, payload, student, rankFor(results, student), schoolYear);
+    drawStudentPdf(doc, payload, student, rankFor(results, student), schoolYear, logoData);
   });
   const safe = String(payload.class || 'classe').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase();
   doc.save(`bulletins-${safe}-${String(payload.term || 'periode').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.pdf`);
