@@ -285,8 +285,7 @@ function studentImport() {
     classes,
     schoolYears: D.years || [],
     onImported: async (result) => {
-      m.close();
-      await mutate(async () => {}, `${Number(result.created || 0)} élève(s) importé(s).`);
+      await mutate(async () => {}, `${Number(result.created || 0)} élève(s) importé(s), ${Number(result.duplicates || 0)} doublon(s) ignoré(s), ${Number(result.errors || 0)} erreur(s).`);
     }
   });
 }
