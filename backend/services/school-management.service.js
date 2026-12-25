@@ -25,6 +25,63 @@ export async function handleAdminSchoolManagement(h) {
     return json(res, 200, { class: classes[0], date, students: rows });
   }
 
+  if (p === '/api/admin/attendance/history' && req.method === 'GET') {
+    if (!can('students.view')) return json(res, 403, { error: 'droits_insuffisants' });
+    const classIdRaw = url.searchParams.get('class_id');
+    const classId = classIdRaw ? safeId(classIdRaw) : null;
+    const from = url.searchParams.get('from') || '';
+    const to = url.searchParams.get('to') || '';
+    const search = clean(url.searchParams.get('search'), 120);
+    const status = String(url.searchParams.get('status') || '').toUpperCase();
+    const page = Math.max(1, Math.min(100000, Number(url.searchParams.get('page')) || 1));
+    const pageSize = Math.max(10, Math.min(100, Number(url.searchParams.get('page_size')) || 25));
+    if ((classIdRaw && !classId) || (from && !validDate(from)) || (to && !validDate(to)) ||
+        (from && to && from > to) || (status && !['PRESENT','ABSENT','LATE','EXCUSED'].includes(status))) {
+      return json(res, 400, { error: 'parametres_invalides' });
+    }
+    const where = [];
+    const params = [];
+    if (classId) { where.push('a.class_id=?'); params.push(classId); }
+    if (from) { where.push('a.attendance_date>=?'); params.push(from); }
+    if (to) { where.push('a.attendance_date<=?'); params.push(to); }
+    if (status) { where.push('a.status=?'); params.push(status); }
+    if (search) {
+      where.push("(st.first_name LIKE ? OR st.last_name LIKE ? OR CONCAT(st.first_name,' ',st.last_name) LIKE ? OR CONCAT(st.last_name,' ',st.first_name) LIKE ?)");
+      const term = '%' + search + '%'; params.push(term,term,term,term);
+    }
+    const clause = where.length ? 'WHERE ' + where.join(' AND ') : '';
+    const [countRows] = await db.execute(`SELECT COUNT(*) AS total
+      FROM student_attendance a
+      JOIN enrollments e ON e.id=a.enrollment_id
+      JOIN students st ON st.id=e.student_id
+      JOIN classes c ON c.id=a.class_id
+      ${clause}`, params);
+    const total = Number(countRows[0]?.total || 0);
+    const offset = (page - 1) * pageSize;
+    const [rows] = await db.execute(`SELECT a.id,a.attendance_date,a.status,a.reason,a.created_at,a.updated_at,
+      st.id AS student_id,st.first_name,st.last_name,c.id AS class_id,c.name AS class_name,
+      COALESCE(au.full_name,te.full_name,'Administration') AS recorded_by
+      FROM student_attendance a
+      JOIN enrollments e ON e.id=a.enrollment_id
+      JOIN students st ON st.id=e.student_id
+      JOIN classes c ON c.id=a.class_id
+      LEFT JOIN admin_users au ON au.id=a.recorded_by_admin
+      LEFT JOIN teachers te ON te.id=a.recorded_by_teacher
+      ${clause}
+      ORDER BY a.attendance_date DESC,c.name,st.last_name,st.first_name
+      LIMIT ? OFFSET ?`, [...params,pageSize,offset]);
+    const [statusRows] = await db.execute(`SELECT a.status,COUNT(*) AS total
+      FROM student_attendance a
+      JOIN enrollments e ON e.id=a.enrollment_id
+      JOIN students st ON st.id=e.student_id
+      JOIN classes c ON c.id=a.class_id
+      ${clause}
+      GROUP BY a.status`, params);
+    const summary = { PRESENT:0, ABSENT:0, LATE:0, EXCUSED:0 };
+    for (const row of statusRows) summary[row.status] = Number(row.total);
+    return json(res,200,{items:rows,total,page,page_size:pageSize,pages:Math.ceil(total/pageSize),summary});
+  }
+
   if (p === '/api/admin/attendance' && req.method === 'PUT') {
     if (!can('students.edit')) return json(res, 403, { error: 'droits_insuffisants' });
     const body = await readJsonBody(req);
