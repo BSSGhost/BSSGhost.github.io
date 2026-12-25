@@ -202,14 +202,14 @@ function drawStudentPdf(doc, data, student, rank, schoolYear, logoData) {
     y += 18;
   }
 
-  if (y > 222) {
+  const observationLines = doc.splitTextToSize(String(student.observation || 'Aucune observation renseignée par le conseil de classe.'), 166).slice(0, 5);
+  const observationHeight = Math.max(31, 17 + observationLines.length * 4.2);
+  if (y + observationHeight + 50 > 278) {
     doc.addPage();
     y = drawPdfHeader(doc, data, student, schoolYear, logoData, true) + 8;
   } else {
     y += 12;
   }
-  const observationLines = doc.splitTextToSize(String(student.observation || 'Aucune observation renseignée par le conseil de classe.'), 166).slice(0, 5);
-  const observationHeight = Math.max(31, 17 + observationLines.length * 4.2);
   doc.setFillColor(247, 248, 250);
   doc.roundedRect(14, y, 182, observationHeight, 2.5, 2.5, 'F');
   doc.setFont('helvetica', 'bold');
