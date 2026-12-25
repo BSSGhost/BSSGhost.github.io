@@ -420,9 +420,6 @@ export function buildStudentFromRow(row, mapping, knownFields) {
   const lastName = normalizeField(getColumn(
     findMappingKey('lastName')
   ));
-  const matricule = normalizeField(getColumn(
-    findMappingKey('matricule')
-  ));
   const gender = getColumn(findMappingKey('gender')) || 'UNSPECIFIED';
   const birthDate = getColumn(findMappingKey('birthDate')) || null;
   const birthPlace = getColumn(findMappingKey('birthPlace')) || null;
@@ -435,7 +432,6 @@ export function buildStudentFromRow(row, mapping, knownFields) {
   return {
     firstName,
     lastName,
-    matricule: matricule || undefined,
     gender,
     birthDate: birthDate || null,
     birthPlace: birthPlace || null,
@@ -446,7 +442,6 @@ export function buildStudentFromRow(row, mapping, knownFields) {
 export const KNOWN_FIELDS = {
   firstName: ['prénom', 'first_name', 'prenom'],
   lastName: ['nom', 'last_name', 'surname'],
-  matricule: ['matricule', 'id_étudiant', 'student_id'],
   gender: ['sexe', 'gender', 'genre'],
   birthDate: ['date de naissance', 'birth_date', 'né(e) le'],
   birthPlace: ['lieu de naissance', 'birth_place', 'lieu_né'],
