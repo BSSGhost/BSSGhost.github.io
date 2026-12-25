@@ -485,7 +485,7 @@ async function teacherApi(req, res, url) {
           if (!clientId || clientId.length > 80 || (!firstName && !lastName) || firstName.length > 80 || lastName.length > 80) continue;
           const externalId = `teacher:${teacher.id}:${clientId}`;
           const gender = student.genre === 'garçon' ? 'M' : student.genre === 'fille' ? 'F' : 'UNSPECIFIED';
-          let [existing] = await connection.execute('SELECT id FROM students WHERE external_id=? OR id=? LIMIT 1',[externalId,/^\\d+$/.test(clientId)?Number(clientId):-1]);
+          let [existing] = await connection.execute('SELECT id FROM students WHERE external_id=? OR id=? LIMIT 1',[externalId,/^\d+$/.test(clientId)?Number(clientId):-1]);
           let studentId;
           if (existing.length) {
             studentId = existing[0].id;
