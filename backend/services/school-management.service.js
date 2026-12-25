@@ -3,7 +3,7 @@
 const ID = '(\\d{1,18})';
 const safeId = (v) => { const n = Number(v); return Number.isSafeInteger(n) && n > 0 ? n : null; };
 const clean = (v, max = 500) => String(v ?? '').replace(/[\\u0000-\\u001f\\u007f]/g, ' ').trim().slice(0, max);
-const validDate = (v) => /^\\d{4}-\\d{2}-\\d{2}$/.test(String(v || '')) && !Number.isNaN(Date.parse(String(v)));
+const validDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !Number.isNaN(Date.parse(String(v)));
 
 export async function handleAdminSchoolManagement(h) {
   const { req, res, url, db, user, can, json, readJsonBody, audit } = h;
