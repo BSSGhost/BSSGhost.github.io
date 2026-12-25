@@ -420,13 +420,13 @@ async function teacherApi(req, res, url) {
     for (const classRow of classes) {
       const className = classRow.name;
       store[className] = { eleves: [], semestres: { Semestre1: {}, Semestre2: {} } };
-      const [students] = await db.execute(`SELECT st.matricule,st.external_id,st.first_name,st.last_name,st.gender
+      const [students] = await db.execute(`SELECT st.id,st.external_id,st.first_name,st.last_name,st.gender
         FROM enrollments e JOIN students st ON st.id=e.student_id
         WHERE e.class_id=? AND e.school_year_id=? AND e.status='ACTIVE' AND st.is_active=TRUE
         ORDER BY st.last_name,st.first_name`, [classRow.id,classRow.school_year_id]);
       const clientId = (student) => {
         const parts = String(student.external_id || '').split(':');
-        return parts.length === 3 && parts[0] === 'teacher' && parts[1] === String(teacher.id) ? parts[2] : student.matricule;
+        return parts.length === 3 && parts[0] === 'teacher' && parts[1] === String(teacher.id) ? parts[2] : String(student.id);
       };
       store[className].eleves = students.map((student) => ({
         id: clientId(student), nom: student.last_name, prenom: student.first_name,
@@ -439,7 +439,7 @@ async function teacherApi(req, res, url) {
         WHERE cs.class_id=? AND cs.teacher_id=? AND cs.is_active=TRUE ORDER BY t.name,s.name`, [classRow.id,teacher.id]);
       for (const assignment of assignments) {
         const termName = assignment.term_name;
-        const [grades] = await db.execute(`SELECT st.external_id,st.matricule,g.devoir1,g.devoir2,g.composition
+        const [grades] = await db.execute(`SELECT st.id,st.external_id,g.devoir1,g.devoir2,g.composition
           FROM student_grades g JOIN enrollments e ON e.id=g.enrollment_id JOIN students st ON st.id=e.student_id
           WHERE g.class_subject_id=? AND g.term_id=? AND e.class_id=? AND e.status='ACTIVE'`, [assignment.id,assignment.term_id,classRow.id]);
         const notes = {};
@@ -485,14 +485,13 @@ async function teacherApi(req, res, url) {
           if (!clientId || clientId.length > 80 || (!firstName && !lastName) || firstName.length > 80 || lastName.length > 80) continue;
           const externalId = `teacher:${teacher.id}:${clientId}`;
           const gender = student.genre === 'garçon' ? 'M' : student.genre === 'fille' ? 'F' : 'UNSPECIFIED';
-          let [existing] = await connection.execute('SELECT id FROM students WHERE external_id=? OR matricule=? LIMIT 1',[externalId,clientId]);
+          let [existing] = await connection.execute('SELECT id FROM students WHERE external_id=? OR id=? LIMIT 1',[externalId,/^\\d+$/.test(clientId)?Number(clientId):-1]);
           let studentId;
           if (existing.length) {
             studentId = existing[0].id;
             await connection.execute('UPDATE students SET first_name=?,last_name=?,gender=?,is_active=TRUE WHERE id=?',[firstName,lastName,gender,studentId]);
           } else {
-            const matricule = `T${teacher.id}-${hashCode(clientId).slice(0,16)}`;
-            const [created] = await connection.execute('INSERT INTO students (matricule,external_id,first_name,last_name,gender) VALUES (?,?,?,?,?)',[matricule,externalId,firstName,lastName,gender]);
+            const [created] = await connection.execute('INSERT INTO students (external_id,first_name,last_name,gender) VALUES (?,?,?,?)',[externalId,firstName,lastName,gender]);
             studentId = created.insertId;
           }
           await connection.execute(`INSERT INTO enrollments (student_id,class_id,school_year_id,status) VALUES (?,?,?,'ACTIVE')
@@ -878,8 +877,14 @@ async function adminApi(req, res, url) {
       const [rows]=await db.execute('SELECT id FROM classes WHERE id=? LIMIT 1',[id]);if(!rows.length)return json(res,404,{error:'classe_introuvable'});
       if(name!==null)await db.execute('UPDATE classes SET name=?,level=COALESCE(?,level),is_active=COALESCE(?,is_active) WHERE id=?',[name,level===undefined?null:level,active===undefined?null:active,id]);
       else await db.execute('UPDATE classes SET level=COALESCE(?,level),is_active=COALESCE(?,is_active) WHERE id=?',[level===undefined?null:level,active===undefined?null:active,id]);
+      if(Object.prototype.hasOwnProperty.call(body,'principal_teacher_id')){
+        await db.execute(`CREATE TABLE IF NOT EXISTS class_principal_teachers (class_id BIGINT UNSIGNED NOT NULL PRIMARY KEY, teacher_id BIGINT UNSIGNED NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, KEY idx_class_principal_teacher (teacher_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+        const principalId=body.principal_teacher_id===null||body.principal_teacher_id===''?null:Number(body.principal_teacher_id);
+        if(principalId!==null){if(!Number.isSafeInteger(principalId)||principalId<1)return json(res,400,{error:'professeur_principal_invalide'});const [teacherRows]=await db.execute('SELECT id FROM teachers WHERE id=? AND is_active=TRUE LIMIT 1',[principalId]);if(!teacherRows.length)return json(res,400,{error:'professeur_principal_introuvable'});await db.execute('INSERT INTO class_principal_teachers (class_id,teacher_id) VALUES (?,?) ON DUPLICATE KEY UPDATE teacher_id=VALUES(teacher_id)',[id,principalId]);}
+        else await db.execute('DELETE FROM class_principal_teachers WHERE class_id=?',[id]);
+      }
       if(active===false){await db.execute('UPDATE class_subjects SET is_active=FALSE WHERE class_id=?',[id]);await db.execute('UPDATE teacher_class_access SET is_active=FALSE WHERE class_id=?',[id]);}
-      await audit(db,user.id,'class_updated','class',req,{class_id:id,is_active:active});return json(res,200,{ok:true});
+      await audit(db,user.id,'class_updated','class',req,{class_id:id,is_active:active,principal_teacher_id:body.principal_teacher_id??undefined});return json(res,200,{ok:true});
     }
     if(entity==='students'){
       if(!can('students.edit'))return json(res,403,{error:'droits_insuffisants'});
@@ -944,8 +949,12 @@ async function adminApi(req, res, url) {
   }
   if (req.method === 'GET' && url.pathname === '/api/admin/classes') {
     if (!can('classes.view')) return json(res, 403, { error: 'droits_insuffisants' });
+    await db.execute(`CREATE TABLE IF NOT EXISTS class_principal_teachers (class_id BIGINT UNSIGNED NOT NULL PRIMARY KEY, teacher_id BIGINT UNSIGNED NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, KEY idx_class_principal_teacher (teacher_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
     const [rows] = await db.execute(`SELECT c.id,c.name,c.level,c.is_active,c.school_year_id,y.label AS school_year,
-      COUNT(DISTINCT e.id) AS student_count FROM classes c JOIN school_years y ON y.id=c.school_year_id
+      COUNT(DISTINCT e.id) AS student_count,
+      (SELECT cpt.teacher_id FROM class_principal_teachers cpt WHERE cpt.class_id=c.id LIMIT 1) AS principal_teacher_id,
+      (SELECT t.full_name FROM class_principal_teachers cpt JOIN teachers t ON t.id=cpt.teacher_id WHERE cpt.class_id=c.id LIMIT 1) AS principal_teacher_name
+      FROM classes c JOIN school_years y ON y.id=c.school_year_id
       LEFT JOIN enrollments e ON e.class_id=c.id AND e.status='ACTIVE' GROUP BY c.id,c.name,c.level,c.is_active,c.school_year_id,y.label ORDER BY y.label DESC,c.name`);
     return json(res, 200, { classes: rows });
   }
@@ -958,7 +967,7 @@ async function adminApi(req, res, url) {
   }
   if (req.method === 'GET' && url.pathname === '/api/admin/students') {
     if (!can('students.view')) return json(res, 403, { error: 'droits_insuffisants' });
-    const [rows] = await db.execute(`SELECT st.id,st.matricule,st.first_name,st.last_name,st.gender,st.birth_date,st.is_active,
+    const [rows] = await db.execute(`SELECT st.id,st.first_name,st.last_name,st.gender,st.birth_date,st.is_active,
       c.id AS class_id,c.name AS class_name,c.school_year_id,y.label AS school_year FROM students st
       LEFT JOIN enrollments e ON e.student_id=st.id AND e.status='ACTIVE' LEFT JOIN classes c ON c.id=e.class_id
       LEFT JOIN school_years y ON y.id=e.school_year_id ORDER BY st.last_name,st.first_name LIMIT 1000`);
@@ -971,16 +980,13 @@ async function adminApi(req, res, url) {
     const connection=await db.getConnection();
     try { await connection.beginTransaction(); const [classes]=await connection.execute('SELECT id,school_year_id FROM classes WHERE id=? AND is_active=TRUE LIMIT 1',[classId]); if(!classes.length){await connection.rollback();return json(res,400,{error:'classe_introuvable'});}
 
-    // Génération automatique du matricule (sans saisie manuelle requis)
-    const autoMatricule = 'ELV-' + hashCode(firstName + lastName + String(classId)).slice(0, 16);
-
     const [result] = await connection.execute(
-      'INSERT INTO students (matricule,first_name,last_name,gender,birth_date,guardian_name,guardian_phone) VALUES (?,?,?,?,?,?,?)',
-      [autoMatricule, firstName, lastName, ['M','F','OTHER','UNSPECIFIED'].includes(body.gender)?body.gender:'UNSPECIFIED', body.birth_date||null, String(body.guardian_name||'').trim()||null, String(body.guardian_phone||'').trim()||null]
+      'INSERT INTO students (first_name,last_name,gender,birth_date,guardian_name,guardian_phone) VALUES (?,?,?,?,?,?)',
+      [firstName, lastName, ['M','F','OTHER','UNSPECIFIED'].includes(body.gender)?body.gender:'UNSPECIFIED', body.birth_date||null, String(body.guardian_name||'').trim()||null, String(body.guardian_phone||'').trim()||null]
     );
 
-    await connection.execute('INSERT INTO enrollments (student_id,class_id,school_year_id) VALUES (?,?,?)',[result.insertId,classId,classes[0].school_year_id]); await connection.commit(); await audit(db,user.id,'student_created','student',req,{student_id:result.insertId,matricule:autoMatricule,class_id:classId}); return json(res,201,{ok:true,id:result.insertId}); }
-    catch(error){await connection.rollback();if(error?.code==='ER_DUP_ENTRY')return json(res,409,{error:'matricule_deja_utilise'});throw error;} finally{connection.release();}
+    await connection.execute('INSERT INTO enrollments (student_id,class_id,school_year_id) VALUES (?,?,?)',[result.insertId,classId,classes[0].school_year_id]); await connection.commit(); await audit(db,user.id,'student_created','student',req,{student_id:result.insertId,class_id:classId}); return json(res,201,{ok:true,id:result.insertId}); }
+    catch(error){await connection.rollback();throw error;} finally{connection.release();}
   }
   if (req.method === 'POST' && url.pathname === '/api/admin/students/import') {
     if (!can('students.create')) return json(res,403,{error:'droits_insuffisants'});
@@ -1025,8 +1031,7 @@ async function adminApi(req, res, url) {
         if(['m','masculin','garçon','garcon','g'].includes(rawGender))gender='M';
         else if(['f','féminin','feminin','fille'].includes(rawGender))gender='F';
         else if(['autre','other'].includes(rawGender))gender='OTHER';
-        const matricule='ELV-'+randomBytes(12).toString('hex').toUpperCase();
-        const [student]=await connection.execute('INSERT INTO students (matricule,first_name,last_name,gender) VALUES (?,?,?,?)',[matricule,firstName,lastName,gender]);
+        const [student]=await connection.execute('INSERT INTO students (first_name,last_name,gender) VALUES (?,?,?)',[firstName,lastName,gender]);
         await connection.execute('INSERT INTO enrollments (student_id,class_id,school_year_id) VALUES (?,?,?)',[student.insertId,classId,schoolYearId]);
         seen.add(key);
         created++;
@@ -1175,7 +1180,7 @@ async function adminApi(req, res, url) {
         if(average===null)complete=false;
         return {...subject,devoir1:d1,devoir2:d2,composition:compo,average};
       });
-      return {student_id:student.student_id,enrollment_id:student.enrollment_id,matricule:student.matricule,first_name:student.first_name,last_name:student.last_name,subjects,complete,general_average:complete?calculateGeneralAverage(subjects):null,observation:observationMap.get(String(student.student_id)) || ''};
+      return {student_id:student.student_id,enrollment_id:student.enrollment_id,first_name:student.first_name,last_name:student.last_name,subjects,complete,general_average:complete?calculateGeneralAverage(subjects):null,observation:observationMap.get(String(student.student_id)) || ''};
     });
     return json(res,200,{class:valid[0].name,term:valid[0].term_name,subjects:subjectDefs,results});
   }
