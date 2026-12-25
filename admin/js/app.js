@@ -185,7 +185,7 @@ async function loadAttendance() {
   catch(e){toast(e.message||'Impossible de charger les présences.','error');}
 }
 async function saveAttendance() {
-  const f=S.ui.attendance, form=$('[data-attendance-form]'); if(!form) return;
+  const f=S.ui.attendance, form=document.querySelector('[data-attendance-form]'); if(!form) return;
   f.classId=form.querySelector('[name=class_id]').value; f.date=form.querySelector('[name=date]').value;
   const records=f.students.map(s=>({enrollment_id:s.enrollment_id,status:form.querySelector(`.attendance-status[data-id="${s.enrollment_id}"]`)?.value||'PRESENT',reason:form.querySelector(`.attendance-reason[data-id="${s.enrollment_id}"]`)?.value||''}));
   await api('/api/admin/attendance',{method:'PUT',body:JSON.stringify({class_id:f.classId,date:f.date,records})});
@@ -1047,9 +1047,9 @@ const ACT = {
   del: (d) => deleteEntity(d),
   'year-new': yearNew, 'year-view': (d) => yearView(d.id), 'year-edit': (d) => yearEdit(d.id),
   'student-new': studentNew, 'student-import': studentImport, 'student-view': (d) => studentView(d.id), 'student-edit': (d) => studentEdit(d.id), 'student-bulletin': (d) => showAdminStudentBulletin(d.id),
-  'attendance-load': () => { const f=S.ui.attendance; const form=$('[data-attendance-form]'); f.classId=form?.querySelector('[name=class_id]')?.value||f.classId; f.date=form?.querySelector('[name=date]')?.value||f.date; f.loadedFor=''; loadAttendance(); },
+  'attendance-load': () => { const f=S.ui.attendance; const form=document.querySelector('[data-attendance-form]'); f.classId=form?.querySelector('[name=class_id]')?.value||f.classId; f.date=form?.querySelector('[name=date]')?.value||f.date; f.loadedFor=''; loadAttendance(); },
   'attendance-save': saveAttendance,
-  'control-load': () => { const form=$('[data-control-form]'); const year=form?.querySelector('[name=year_id]')?.value||S.ui.control.yearId||cur()?.id; S.ui.control.yearId=String(year||''); S.ui.control.loadedFor=''; loadControl(year); },
+  'control-load': () => { const form=document.querySelector('[data-control-form]'); const year=form?.querySelector('[name=year_id]')?.value||S.ui.control.yearId||cur()?.id; S.ui.control.yearId=String(year||''); S.ui.control.loadedFor=''; loadControl(year); },
   'grade-review': (d) => reviewGradeSubmission(d.id,d.status),
   'bulletins-load': loadClassBulletins, 'bulletins-pdf': exportClassBulletins, 'bulletin-preview': (d) => previewClassBulletin(d.id), 'bulletin-observation-save': (d) => saveBulletinObservation(d.id),
   'admin-new': adminNew,
