@@ -494,3 +494,39 @@ button.ui-alert:hover { filter: brightness(.97); transform: translateX(2px); }
   .ui-view .admin-action,
   .ui-view .prof-row-action { transition: none; }
 }
+
+
+/* Harmonisation de tous les boutons secondaires hérités dans les vues admin */
+.ui-view button.ghost-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid #E1E8F2;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #FFFFFF, #F7F9FD);
+  color: #29415F;
+  font-family: inherit;
+  font-size: .78rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow: 0 2px 5px rgba(20, 36, 59, .045);
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease, background .18s ease;
+}
+.ui-view button.ghost-button:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: #B9CBE9;
+  background: #F0F5FF;
+  box-shadow: 0 7px 16px rgba(20, 36, 59, .10);
+}
+.ui-view button.ghost-button:active:not(:disabled) { transform: translateY(0) scale(.98); }
+.ui-view button.ghost-button:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }
+.ui-view button.ghost-button.prof-danger-text { color: #B53C4A !important; border-color: #F3D7DA; background: linear-gradient(135deg, #FFF3F3, #FFFFFF); }
+.ui-view button.ghost-button.prof-danger-text:hover:not(:disabled) { border-color: #E9B8BF; background: #FDE8EA; }
+@media (max-width: 720px) {
+  .ui-view button.ghost-button { min-height: 36px; padding: 7px 9px; font-size: .74rem; }
+}
