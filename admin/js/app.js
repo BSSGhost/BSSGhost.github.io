@@ -891,7 +891,7 @@ function downloadPilotagePdf() {
     ['ÉLÈVES INSCRITS', s.total_enrolled, `${s.evaluated} évalués`, C.blue],
     ['MOYENNE GÉNÉRALE', `${fmt(s.establishment_average)} / 20`, `${s.evaluated} moyennes exploitées`, C.cyan],
     ['TAUX DE RÉUSSITE', s.success_rate === null ? '—' : `${fmt(s.success_rate, 1)} %`, `Seuil : ${r.threshold}/20`, C.green],
-    ['MOYENNE ≥ SEUIL', s.at_least_threshold, 'Élèves ayant atteint le seuil', C.green],
+    ['SEUIL ATTEINT', s.at_least_threshold, 'Élèves ayant atteint le seuil', C.green],
     ['MOYENNE < SEUIL', s.below_threshold, `${s.unevaluated} sans moyenne`, C.orange],
     ['MEILLEURE MOYENNE', s.best_average === null ? '—' : `${fmt(s.best_average)} / 20`, s.best_student || 'Aucun résultat', C.blue]
   ];
