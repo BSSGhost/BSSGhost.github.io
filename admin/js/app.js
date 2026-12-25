@@ -826,32 +826,147 @@ function downloadPilotagePdf() {
   const jsPDF = window.jspdf?.jsPDF;
   if (!jsPDF) { toast('La génération PDF n’est pas disponible dans ce navigateur.', 'error'); return; }
   if (!S.ui.results.data || S.ui.results.data.empty) { toast('Aucune donnée exploitable à exporter.', 'info'); return; }
+
   const r = S.ui.results.data; const s = r.stats;
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  let y = 18;
-  doc.setProperties({ title: `Rapport annuel SUNU MOYENNE ${r.year.label}` });
-  doc.setFont('helvetica','bold'); doc.setFontSize(16); doc.text('SUNU MOYENNE',18,y);
-  doc.setFontSize(11); doc.text(`Rapport pédagogique — ${r.year.label}`,18,y + 7);
-  y += 18;
-  doc.setFont('helvetica','normal'); doc.setFontSize(10);
-  const lines = [
-    `Période : ${r.period === 'annual' ? 'Année complète' : r.period === 'semester1' ? 'Semestre 1' : 'Semestre 2'}`,
-    `Élèves inscrits : ${s.total_enrolled}`,
-    `Élèves évalués : ${s.evaluated}`,
-    `Moyenne générale : ${s.establishment_average === null ? '-' : s.establishment_average.toFixed(2)}/20`,
-    `Taux de réussite : ${s.success_rate === null ? '-' : s.success_rate.toFixed(1) + '%'}`,
-    `Meilleure moyenne : ${s.best_average === null ? '-' : s.best_average.toFixed(2)}/20${s.best_student ? ' — ' + s.best_student : ''}`
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+  const W = 210; const M = 15; const CW = W - M * 2;
+  const C = { navy: [17, 34, 62], blue: [39, 91, 166], cyan: [69, 164, 190], ink: [35, 49, 69], muted: [105, 120, 140], line: [226, 232, 240], pale: [243, 247, 252], green: [24, 145, 103], orange: [224, 153, 54], red: [207, 76, 83], white: [255, 255, 255] };
+  let y = 0;
+  const periodLabel = r.period === 'annual' ? 'Année complète' : r.period === 'semester1' ? 'Semestre 1' : 'Semestre 2';
+  const fmt = (v, digits = 2) => v === null || v === undefined || !Number.isFinite(Number(v)) ? '—' : Number(v).toFixed(digits);
+  const setFill = (c) => doc.setFillColor(...c);
+  const setText = (c) => doc.setTextColor(...c);
+  const addPage = () => { doc.addPage(); y = 18; doc.setFillColor(...C.navy); doc.rect(0, 0, W, 7, 'F'); };
+  const ensure = (h) => { if (y + h > 278) addPage(); };
+  const section = (title, subtitle = '') => {
+    ensure(subtitle ? 17 : 12);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(11); setText(C.navy); doc.text(title, M, y + 4);
+    doc.setDrawColor(...C.line); doc.setLineWidth(.35); doc.line(M, y + 7, W - M, y + 7);
+    y += 11;
+    if (subtitle) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8); setText(C.muted); doc.text(subtitle, M, y + 1); y += 5; }
+  };
+  const barRows = (title, rows, valueOf, labelOf, color, suffix = '', maxRows = 8) => {
+    const list = (rows || []).filter((item) => Number.isFinite(Number(valueOf(item)))).slice(0, maxRows);
+    if (!list.length) return;
+    section(title);
+    const max = Math.max(1, ...list.map((item) => Number(valueOf(item))));
+    list.forEach((item) => {
+      ensure(9);
+      const label = String(labelOf(item) ?? '—');
+      const value = Number(valueOf(item));
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8); setText(C.ink);
+      doc.text(doc.splitTextToSize(label, 47)[0], M, y + 3.2);
+      const bx = M + 51; const bw = 103;
+      setFill(C.pale); doc.roundedRect(bx, y, bw, 4.2, 2, 2, 'F');
+      setFill(color); doc.roundedRect(bx, y, Math.max(value > 0 ? 1.2 : 0, bw * Math.max(0, value) / max), 4.2, 2, 2, 'F');
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(8); setText(C.ink);
+      doc.text(`${fmt(value, 2)}${suffix}`, W - M, y + 3.2, { align: 'right' });
+      y += 8;
+    });
+    y += 3;
+  };
+  const kpi = (label, value, note, x, top, color) => {
+    setFill(C.white); doc.setDrawColor(...C.line); doc.roundedRect(x, top, 57, 25, 2.5, 2.5, 'FD');
+    setFill(color); doc.roundedRect(x, top, 2.2, 25, 1, 1, 'F');
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(7); setText(C.muted); doc.text(label, x + 6, top + 6);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(15); setText(C.navy); doc.text(String(value), x + 6, top + 15);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); setText(C.muted);
+    doc.text(doc.splitTextToSize(String(note || ''), 47)[0] || '', x + 6, top + 21);
+  };
+
+  // En-tête éditorial
+  setFill(C.navy); doc.rect(0, 0, W, 49, 'F');
+  setFill(C.blue); doc.rect(0, 46, W, 3, 'F');
+  setFill(C.cyan); doc.circle(W - 18, 13, 22, 'F');
+  setFill(C.navy); doc.circle(W - 18, 13, 17, 'F');
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); setText([177, 202, 235]); doc.text('SUNU MOYENNE  /  PILOTAGE PÉDAGOGIQUE', M, 14);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(22); setText(C.white); doc.text('Rapport annuel', M, 27);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10); setText([220, 231, 245]); doc.text(String(r.year?.label || 'Année scolaire'), M, 35);
+  doc.setFontSize(8); doc.text(`${periodLabel}  ·  Généré le ${new Date().toLocaleDateString('fr-FR')}`, M, 42);
+  y = 59;
+
+  // Synthèse chiffrée
+  section('SYNTHÈSE DE L’ÉTABLISSEMENT', 'Indicateurs calculés à partir des résultats disponibles et des filtres sélectionnés.');
+  const kpis = [
+    ['ÉLÈVES INSCRITS', s.total_enrolled, `${s.evaluated} évalués`, C.blue],
+    ['MOYENNE GÉNÉRALE', `${fmt(s.establishment_average)} / 20`, `${s.evaluated} moyennes exploitées`, C.cyan],
+    ['TAUX DE RÉUSSITE', s.success_rate === null ? '—' : `${fmt(s.success_rate, 1)} %`, `Seuil : ${r.threshold}/20`, C.green],
+    ['MOYENNE ≥ SEUIL', s.at_least_threshold, 'Élèves ayant atteint le seuil', C.green],
+    ['MOYENNE < SEUIL', s.below_threshold, `${s.unevaluated} sans moyenne`, C.orange],
+    ['MEILLEURE MOYENNE', s.best_average === null ? '—' : `${fmt(s.best_average)} / 20`, s.best_student || 'Aucun résultat', C.blue]
   ];
-  lines.forEach((line) => { doc.text(line,18,y); y += 7; });
-  y += 4;
-  doc.setFont('helvetica','bold'); doc.text('Classement général',18,y); y += 7; doc.setFont('helvetica','normal');
-  for (const row of r.ranking.slice(0,30)) {
-    if (y > 270) { doc.addPage(); y = 18; }
-    doc.text(`${row.rank ?? '-'} — ${row.first_name} ${row.last_name} — ${row.class_name} — ${row.general_average === null ? '-' : row.general_average.toFixed(2)}/20`,18,y);
-    y += 6;
+  kpis.forEach((item, i) => kpi(item[0], item[1], item[2], M + (i % 3) * 60, y + Math.floor(i / 3) * 29, item[3]));
+  y += 65;
+
+  // Répartition des résultats : graphique en barres, comme dans le tableau de bord
+  const distribution = (r.distribution || []).map((item) => ({
+    name: item.name, count: Number(item.count || 0),
+    percent: s.evaluated ? Number(item.count || 0) / s.evaluated * 100 : 0
+  }));
+  barRows('RÉPARTITION DES MOYENNES', distribution, (item) => item.count,
+    (item) => `${item.name}  ·  ${item.percent.toFixed(1)} %`,
+    C.blue, ' élèves', 6);
+
+  // Comparaison au seuil retenu
+  const thresholdRows = [
+    { name: `Atteignent le seuil (≥ ${r.threshold}/20)`, count: Number(s.at_least_threshold || 0) },
+    { name: `Sous le seuil (< ${r.threshold}/20)`, count: Number(s.below_threshold || 0) }
+  ];
+  barRows('INDICATEUR DE RÉUSSITE', thresholdRows, (item) => item.count, (item) => item.name, C.green, ' élèves', 2);
+
+  // Comparatifs classe et matière
+  barRows('PERFORMANCES PAR CLASSE', r.classes || [], (item) => item.average ?? 0,
+    (item) => `${item.name}  ·  ${item.evaluated}/${item.enrolled} évalués`, C.blue, '/20', 10);
+  barRows('PERFORMANCES PAR MATIÈRE', r.subjects || [], (item) => item.average ?? 0,
+    (item) => item.name, C.cyan, '/20', 10);
+
+  // Évolution semestrielle disponible dans les statistiques du site
+  if (r.evolution?.length) {
+    barRows('ÉVOLUTION DES MOYENNES', r.evolution.filter((item) => item.average !== null),
+      (item) => item.average, (item) => item.label, C.cyan, '/20', 6);
   }
-  doc.save(`rapport-pedagogique-${r.year.label}.pdf`);
-  toast('Rapport PDF généré.');
+
+  // Classement : le rapport indique clairement qu'il s'agit des lignes retournées par la recherche active.
+  section('CLASSEMENT GÉNÉRAL', `Extrait du classement selon les filtres actifs · ${r.ranking_total || r.ranking?.length || 0} élève(s) correspondant aux critères.`);
+  const cols = [M, M + 12, M + 76, M + 116, M + 143, W - M];
+  const header = () => {
+    setFill(C.navy); doc.roundedRect(M, y, CW, 8, 1.5, 1.5, 'F');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(7); setText(C.white);
+    ['RANG', 'ÉLÈVE', 'CLASSE', 'SÉRIE', 'MOYENNE'].forEach((v, i) => doc.text(v, cols[i] + 2, y + 5.2));
+    y += 10;
+  };
+  header();
+  (r.ranking || []).slice(0, 20).forEach((row) => {
+    ensure(8);
+    if (y === 18) header();
+    doc.setDrawColor(...C.line); doc.setLineWidth(.2); doc.line(M, y + 6, W - M, y + 6);
+    doc.setFont('helvetica', row.rank <= 3 ? 'bold' : 'normal'); doc.setFontSize(7.5); setText(C.ink);
+    doc.text(String(row.rank ?? '—'), cols[0] + 2, y + 4);
+    doc.text(doc.splitTextToSize(`${row.first_name} ${row.last_name}`, 61)[0], cols[1] + 2, y + 4);
+    doc.text(doc.splitTextToSize(String(row.class_name || '—'), 38)[0], cols[2] + 2, y + 4);
+    doc.text(doc.splitTextToSize(String(row.series || '—'), 24)[0], cols[3] + 2, y + 4);
+    doc.text(row.general_average === null ? '—' : `${fmt(row.general_average)} / 20`, cols[4] + 2, y + 4);
+    y += 7;
+  });
+  if (!(r.ranking || []).length) {
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); setText(C.muted);
+    doc.text('Aucun élève ne correspond aux filtres sélectionnés.', M, y + 4); y += 9;
+  }
+
+  // Pied de page cohérent sur chaque page
+  const pages = doc.getNumberOfPages();
+  for (let p = 1; p <= pages; p += 1) {
+    doc.setPage(p);
+    doc.setDrawColor(...C.line); doc.setLineWidth(.35); doc.line(M, 286, W - M, 286);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(7); setText(C.muted);
+    doc.text('SUNU MOYENNE  ·  Rapport de pilotage pédagogique', M, 291);
+    doc.text(`Page ${p} / ${pages}`, W - M, 291, { align: 'right' });
+  }
+
+  const safeYear = String(r.year?.label || 'annee').replace(/[^a-z0-9_-]+/gi, '-');
+  doc.setProperties({ title: `Rapport annuel SUNU MOYENNE ${r.year?.label || ''}`, subject: 'Résultats et statistiques pédagogiques', creator: 'SUNU MOYENNE' });
+  doc.save(`rapport-annuel-sunu-moyenne-${safeYear}.pdf`);
+  toast('Rapport annuel premium généré avec ses graphiques.');
 }
 const ACT = {
   ...TT.acts,
