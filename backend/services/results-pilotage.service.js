@@ -94,7 +94,7 @@ export async function getResultsPilotage(db, params = {}) {
   const classIds = classes.map((classRow) => classRow.id);
   const [enrollments] = await db.execute(
     `SELECT e.id AS enrollment_id,e.status,e.class_id,c.name AS class_name,c.level AS series,st.id AS student_id,
-      st.matricule,st.first_name,st.last_name,st.is_active
+      st.first_name,st.last_name,st.is_active
      FROM enrollments e
      JOIN students st ON st.id=e.student_id
      JOIN classes c ON c.id=e.class_id
@@ -228,7 +228,6 @@ export async function getResultsPilotage(db, params = {}) {
     const rankedRow = {
       student_id: student.student_id,
       enrollment_id: student.enrollment_id,
-      matricule: student.matricule,
       first_name: student.first_name,
       last_name: student.last_name,
       class_id: student.class_id,
