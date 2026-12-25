@@ -69,7 +69,7 @@ export async function handleAdminSchoolManagement(h) {
       LEFT JOIN teachers te ON te.id=a.recorded_by_teacher
       ${clause}
       ORDER BY a.attendance_date DESC,c.name,st.last_name,st.first_name
-      LIMIT ? OFFSET ?`, [...params,pageSize,offset]);
+      LIMIT ${pageSize} OFFSET ${offset}`, params);
     const [statusRows] = await db.execute(`SELECT a.status,COUNT(*) AS total
       FROM student_attendance a
       JOIN enrollments e ON e.id=a.enrollment_id
