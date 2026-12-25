@@ -4,7 +4,7 @@
 import { icon } from './icons.js';
 import { createTimetables } from './timetables.js';
 import { $, esc, norm, debounce, initials, fmtDate, fmtDateTime, relTime, badge, statusBadge, empty, skeleton, paginate, pager, toast, modal, confirmDialog, formModal, field, input, select, barChart } from './ui.js';
-import { showAdminBulletin } from './bulletin.js';
+import { showAdminBulletin, downloadClassBulletins } from './bulletin.js';
 import { StudentsImportWizard } from './students.import.js';
 
 /* ============================== État & API ============================== */
@@ -16,6 +16,7 @@ const S = { user: null, loaded: false, route: 'accueil', lastBackup: null,
     subjects: { q: '', status: '', page: 1 },
     assignments: { cls: '', term: '', page: 1 },
     results: { cls: '', term: '', data: null, page: 1, year: '', period: 'annual', series: '', threshold: '', search: '', sort: 'desc' },
+    bulletins: { classId: '', termId: '', data: null },
     logs: { q: '', actor: '', type: '', page: 1 }
   } };
 const D = {};
@@ -66,6 +67,7 @@ const ROUTES = {
   matieres: { title: 'Matières', icon: 'book-open', group: 'GESTION PÉDAGOGIQUE', show: () => can('subjects.view'), render: vSubjects, list: lSubjects },
   affectations: { title: 'Affectations', icon: 'link', group: 'GESTION PÉDAGOGIQUE', show: () => can('subjects.view'), render: vAssignments, list: lAssignments },
   emplois: { title: 'Emplois du temps', icon: 'clock', group: 'GESTION PÉDAGOGIQUE', show: () => TT.show(), render: () => TT.render() },
+  bulletins: { title: 'Bulletins scolaires', icon: 'file-text', group: 'GESTION PÉDAGOGIQUE', show: () => can('reports.view') || can('reports.generate') || can('grades.view'), render: vBulletins },
   resultats: { title: 'Résultats & Statistiques', icon: 'bar-chart', group: 'GESTION PÉDAGOGIQUE', show: () => can('reports.view') || can('grades.view'), render: vResults, list: lResults },
   administrateurs: { title: 'Administrateurs', icon: 'shield-check', group: 'ADMINISTRATION', show: isPrincipal, render: vAdmins },
   journal: { title: 'Journal d’activité', icon: 'scroll-text', group: 'ADMINISTRATION', show: isPrincipal, render: vLogs, list: lLogs },
@@ -501,6 +503,70 @@ function assignForm(existing) {
   check();
 }
 
+/* ============================== VUE : Bulletins scolaires ============================== */
+function vBulletins() {
+  const state = S.ui.bulletins;
+  const classes = activeClasses();
+  if (!classes.some((c) => String(c.id) === String(state.classId))) state.classId = String(classes[0]?.id || '');
+  const selectedClass = classes.find((c) => String(c.id) === String(state.classId));
+  const terms = (D.terms || []).filter((t) => !selectedClass || String(t.school_year_id) === String(selectedClass.school_year_id));
+  if (!terms.some((t) => String(t.id) === String(state.termId))) state.termId = String(terms[0]?.id || '');
+  const data = state.data;
+  const results = data?.results || [];
+  const ranked = results.filter((r) => r.general_average !== null).slice().sort((a, b) => Number(b.general_average) - Number(a.general_average));
+  const rankFor = (row) => row.general_average === null ? '—' : `${ranked.filter((r) => Number(r.general_average) > Number(row.general_average)).length + 1}${ranked.filter((r) => Number(r.general_average) > Number(row.general_average)).length === 0 ? 'er' : 'e'}`;
+  const actions = data ? btn('Télécharger tous les bulletins', 'bulletins-pdf', 'file-down') : '';
+  return pageHead('Bulletins scolaires', 'Générez les bulletins individuels de toute une classe en un seul document PDF.', actions) + need(() => `
+    <section class="bltn-hub">
+      <div class="bltn-hub-intro"><div class="bltn-hub-mark">${icon('graduation-cap')}</div><div><span class="bltn-hub-kicker">ÉDITION SCOLAIRE</span><h2>Centre de création des bulletins</h2><p>Choisissez une classe et une période pour préparer les bulletins à partir des notes enregistrées.</p></div></div>
+      <div class="bltn-hub-filters">
+        <label><span>Classe</span><select class="ui-input" data-bulletin-class>${classes.map((c) => `<option value="${esc(c.id)}" ${String(c.id) === String(state.classId) ? 'selected' : ''}>${esc(classLabel(c))}</option>`).join('')}</select></label>
+        <label><span>Semestre</span><select class="ui-input" data-bulletin-term ${terms.length ? '' : 'disabled'}>${terms.map((t) => `<option value="${esc(t.id)}" ${String(t.id) === String(state.termId) ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
+        <button type="button" class="ui-btn ui-btn--primary" data-act="bulletins-load" ${!classes.length || !terms.length ? 'disabled' : ''}>${icon('sparkles')}<span>Préparer les bulletins</span></button>
+      </div>
+      ${!classes.length ? empty('school', 'Aucune classe active', 'Créez ou réactivez une classe pour commencer.') : !terms.length ? empty('calendar-x', 'Aucun semestre disponible', 'Ajoutez un semestre à l’année scolaire de cette classe.') : ''}
+      ${data ? `
+        <div class="bltn-hub-stats">
+          <div><span>Classe</span><strong>${esc(data.class)}</strong></div>
+          <div><span>Semestre</span><strong>${esc(data.term)}</strong></div>
+          <div><span>Élèves</span><strong>${results.length}</strong></div>
+          <div><span>Résultats complets</span><strong>${results.filter((r) => r.complete).length}/${results.length}</strong></div>
+        </div>
+        <div class="bltn-hub-list-head"><div><h3>Liste des bulletins</h3><p>Un bulletin par élève. Les moyennes non calculables restent indiquées « À compléter ».</p></div><span class="bltn-hub-count">${results.length} élève(s)</span></div>
+        <div class="ui-table-card"><table class="ui-table"><thead><tr><th>Élève</th><th>Matricule</th><th>Moyenne</th><th>Rang</th><th>État</th><th></th></tr></thead><tbody>${results.map((r) => `<tr><td><strong>${esc(r.first_name)} ${esc(r.last_name)}</strong></td><td>${esc(r.matricule || '—')}</td><td><strong>${r.general_average === null ? '—' : Number(r.general_average).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2}) + '/20'}</strong></td><td>${rankFor(r)}</td><td>${r.complete ? badge('Prêt', 'green') : badge('À compléter', 'orange')}</td><td><button type="button" class="ghost-button prof-row-action" data-act="bulletin-preview" data-id="${esc(r.student_id)}">Aperçu</button></td></tr>`).join('')}</tbody></table></div>
+        <div class="bltn-hub-bottom"><span>${icon('shield-check')} Les bulletins sont générés à partir des résultats enregistrés. Aucune note n’est modifiée.</span><button type="button" class="ui-btn ui-btn--primary" data-act="bulletins-pdf">${icon('download')}<span>Générer le PDF de la classe</span></button></div>
+      ` : ''}
+    </section>`);
+}
+async function loadClassBulletins() {
+  if (!(can('reports.view') || can('reports.generate') || can('grades.view'))) {
+    toast('Vous n’avez pas la permission de générer les bulletins.', 'error'); return;
+  }
+  const { classId, termId } = S.ui.bulletins;
+  if (!classId || !termId) { toast('Sélectionnez une classe et un semestre.', 'info'); return; }
+  const data = await api(`/api/admin/results?class_id=${encodeURIComponent(classId)}&term_id=${encodeURIComponent(termId)}`);
+  S.ui.bulletins.data = data;
+  renderRoute(false);
+}
+async function previewClassBulletin(id) {
+  const state = S.ui.bulletins;
+  const result = state.data?.results?.find((row) => String(row.student_id) === String(id));
+  if (!result || !state.data) return;
+  const classe = (D.classes || []).find((c) => String(c.id) === String(state.classId));
+  const student = {
+    id: result.student_id, first_name: result.first_name, last_name: result.last_name,
+    matricule: result.matricule, class_name: state.data.class, school_year: classe?.school_year || ''
+  };
+  await showAdminBulletin({ student, classId: state.classId, termId: state.termId, api });
+}
+function exportClassBulletins() {
+  const state = S.ui.bulletins;
+  if (!state.data?.results?.length) { toast('Préparez d’abord les bulletins de la classe.', 'info'); return; }
+  const classe = (D.classes || []).find((c) => String(c.id) === String(state.classId));
+  const term = (D.terms || []).find((t) => String(t.id) === String(state.termId));
+  downloadClassBulletins(state.data, { schoolYear: classe?.school_year || '', className: classe?.name || state.data.class, termName: term?.name || state.data.term });
+}
+
 /* ============================== VUE : Résultats ============================== */
 function vResults() {
   const f = S.ui.results;
@@ -787,6 +853,7 @@ const ACT = {
   del: (d) => deleteEntity(d),
   'year-new': yearNew, 'year-view': (d) => yearView(d.id), 'year-edit': (d) => yearEdit(d.id),
   'student-new': studentNew, 'student-import': studentImport, 'student-view': (d) => studentView(d.id), 'student-edit': (d) => studentEdit(d.id), 'student-bulletin': (d) => showAdminStudentBulletin(d.id),
+  'bulletins-load': loadClassBulletins, 'bulletins-pdf': exportClassBulletins, 'bulletin-preview': (d) => previewClassBulletin(d.id),
   'admin-new': adminNew,
   'teacher-new': teacherNew, 'teacher-view': (d) => teacherView(d.id), 'teacher-edit': (d) => teacherEdit(d.id),
   'class-new': classNew, 'class-edit': (d) => classEdit(d.id),
@@ -825,6 +892,13 @@ document.addEventListener('input', (e) => {
   if (view === 'results') return; refreshList();
 });
 document.addEventListener('change', (e) => {
+  if (e.target.matches('[data-bulletin-class]')) {
+    const state = S.ui.bulletins; state.classId = e.target.value; state.data = null;
+    const classe = (D.classes || []).find((c) => String(c.id) === String(state.classId));
+    state.termId = String((D.terms || []).find((t) => !classe || String(t.school_year_id) === String(classe.school_year_id))?.id || '');
+    renderRoute(false); return;
+  }
+  if (e.target.matches('[data-bulletin-term]')) { S.ui.bulletins.termId = e.target.value; S.ui.bulletins.data = null; renderRoute(false); return; }
   if (e.target.closest('[data-pilotage-form]')) runResults();
 });
 document.addEventListener('input', debounce((e) => {
