@@ -30,7 +30,8 @@ const SESSION_SELECT = `SELECT ts.id, ts.day_of_week AS day, ts.starts_at AS sta
   COALESCE(sub.name, NULLIF(ts.subject_label,'')) AS subject_name, COALESCE(t.full_name, NULLIF(ts.teacher_label,'')) AS teacher_name
   FROM timetable_sessions ts LEFT JOIN subjects sub ON sub.id=ts.subject_id LEFT JOIN teachers t ON t.id=ts.teacher_id`;
 
-const shapeSession = (r, { ids = true } = {}) => ({
+const shapeSession = (r, { ids = true, principalTeacherId = null } = {}) => ({
+  is_principal_teacher: Boolean(principalTeacherId && Number(r.teacher_id) === Number(principalTeacherId)),
   ...(ids ? { id: r.id, subject_id: r.subject_id, teacher_id: r.teacher_id, subject_label: r.subject_label, teacher_label: r.teacher_label } : {}),
   day: r.day, start: normalizeTime(r.start), end: normalizeTime(r.end), kind: r.kind,
   subject_name: r.subject_name || '', teacher_name: r.teacher_name || '', room: r.room || ''
@@ -90,6 +91,7 @@ function checkUpload(buf, rawName) {
 const TT_LIST = `SELECT t.id, t.class_id, c.name AS class_name, t.school_year_id, y.label AS school_year, t.title, t.kind, t.status, t.days,
   t.published_at, t.created_at, t.updated_at, u.full_name AS created_by_name,
   (SELECT COUNT(*) FROM timetable_sessions s WHERE s.timetable_id=t.id AND s.kind='COURSE') AS course_count,
+  (SELECT t2.full_name FROM class_principal_teachers cpt JOIN teachers t2 ON t2.id=cpt.teacher_id WHERE cpt.class_id=t.class_id LIMIT 1) AS principal_teacher_name,
   d.original_name AS document_name, d.mime_type AS document_mime, d.size_bytes AS document_size, d.version AS document_version
   FROM timetables t JOIN classes c ON c.id=t.class_id JOIN school_years y ON y.id=t.school_year_id
   LEFT JOIN timetable_documents d ON d.timetable_id=t.id LEFT JOIN admin_users u ON u.id=t.created_by`;
@@ -108,7 +110,11 @@ export async function handleAdminTimetables(h) {
   if (m === 'GET' && p === '/api/admin/timetables/options') {
     if (deny('timetable.view')) return true;
     const classId = safeId(url.searchParams.get('class_id'));
-    const [classes] = await db.execute(`SELECT c.id,c.name,c.level,c.school_year_id,y.label AS school_year,y.is_current FROM classes c JOIN school_years y ON y.id=c.school_year_id WHERE c.is_active=TRUE AND y.is_active=TRUE ORDER BY y.is_current DESC,y.label DESC,c.name`);
+    await db.execute(`CREATE TABLE IF NOT EXISTS class_principal_teachers (class_id BIGINT UNSIGNED NOT NULL PRIMARY KEY, teacher_id BIGINT UNSIGNED NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, KEY idx_class_principal_teacher (teacher_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+    const [classes] = await db.execute(`SELECT c.id,c.name,c.level,c.school_year_id,y.label AS school_year,y.is_current,
+      (SELECT cpt.teacher_id FROM class_principal_teachers cpt WHERE cpt.class_id=c.id LIMIT 1) AS principal_teacher_id,
+      (SELECT t.full_name FROM class_principal_teachers cpt JOIN teachers t ON t.id=cpt.teacher_id WHERE cpt.class_id=c.id LIMIT 1) AS principal_teacher_name
+      FROM classes c JOIN school_years y ON y.id=c.school_year_id WHERE c.is_active=TRUE AND y.is_active=TRUE ORDER BY y.is_current DESC,y.label DESC,c.name`);
     const [subjects] = await db.execute('SELECT id,name FROM subjects WHERE is_active=TRUE ORDER BY name');
     const [teachers] = await db.execute('SELECT id,full_name FROM teachers WHERE is_active=TRUE ORDER BY full_name');
     let assignments = [];
@@ -179,8 +185,11 @@ export async function handleAdminTimetables(h) {
     if (deny('timetable.view')) return true;
     const [rows] = await db.execute(`${TT_LIST} WHERE t.id=? LIMIT 1`, [id]);
     if (!rows.length) return json(res, 404, { error: 'emploi_du_temps_introuvable' }), true;
+    await db.execute(`CREATE TABLE IF NOT EXISTS class_principal_teachers (class_id BIGINT UNSIGNED NOT NULL PRIMARY KEY, teacher_id BIGINT UNSIGNED NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, KEY idx_class_principal_teacher (teacher_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+    const [principalRows] = await db.execute('SELECT teacher_id FROM class_principal_teachers WHERE class_id=? LIMIT 1',[rows[0].class_id]);
+    const principalTeacherId = principalRows[0]?.teacher_id ?? null;
     const [sessions] = await db.execute(`${SESSION_SELECT} WHERE ts.timetable_id=? ORDER BY ts.day_of_week, ts.starts_at`, [id]);
-    return json(res, 200, { timetable: rows[0], sessions: sessions.map((r) => shapeSession(r)) }), true;
+    return json(res, 200, { timetable: rows[0], sessions: sessions.map((r) => shapeSession(r, { principalTeacherId })) }), true;
   }
 
   /* --- Modification (grille ou titre) --- */
