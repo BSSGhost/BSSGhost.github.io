@@ -961,8 +961,10 @@ async function adminApi(req, res, url) {
   if (req.method === 'POST' && url.pathname === '/api/admin/classes') {
     if (!can('classes.create')) return json(res, 403, { error: 'droits_insuffisants' });
     const body = await readJsonBody(req); const name = String(body.name || '').trim(); const level = String(body.level || '').trim() || null; const yearId = Number(body.school_year_id);
-    if (!name || name.length > 80 || !Number.isSafeInteger(yearId) || yearId < 1) return json(res, 400, { error: 'donnees_invalides' });
-    try { const [result] = await db.execute('INSERT INTO classes (school_year_id,name,level) VALUES (?,?,?)', [yearId,name,level]); await audit(db,user.id,'class_created','class',req,{class_id:result.insertId,name}); return json(res,201,{ok:true,id:result.insertId}); }
+    const principalTeacherId = body.principal_teacher_id ? Number(body.principal_teacher_id) : null;
+    if (!name || name.length > 80 || !Number.isSafeInteger(yearId) || yearId < 1 || (principalTeacherId !== null && (!Number.isSafeInteger(principalTeacherId) || principalTeacherId < 1))) return json(res, 400, { error: 'donnees_invalides' });
+    if (principalTeacherId !== null) { const [teachers] = await db.execute('SELECT id FROM teachers WHERE id=? AND is_active=TRUE LIMIT 1',[principalTeacherId]); if (!teachers.length) return json(res,400,{error:'professeur_principal_introuvable'}); }
+    try { await db.execute(`CREATE TABLE IF NOT EXISTS class_principal_teachers (class_id BIGINT UNSIGNED NOT NULL PRIMARY KEY, teacher_id BIGINT UNSIGNED NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, KEY idx_class_principal_teacher (teacher_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`); const [result] = await db.execute('INSERT INTO classes (school_year_id,name,level) VALUES (?,?,?)', [yearId,name,level]); if(principalTeacherId!==null) await db.execute('INSERT INTO class_principal_teachers (class_id,teacher_id) VALUES (?,?)',[result.insertId,principalTeacherId]); await audit(db,user.id,'class_created','class',req,{class_id:result.insertId,name,principal_teacher_id:principalTeacherId}); return json(res,201,{ok:true,id:result.insertId}); }
     catch (error) { if (error?.code === 'ER_DUP_ENTRY') return json(res,409,{error:'classe_deja_existante'}); if (error?.code === 'ER_NO_REFERENCED_ROW_2') return json(res,400,{error:'annee_scolaire_introuvable'}); throw error; }
   }
   if (req.method === 'GET' && url.pathname === '/api/admin/students') {
