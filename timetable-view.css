@@ -40,3 +40,9 @@ html.dark-mode .tt-wrap { --tt-line: #2c3a52; --tt-head: #223454; --tt-course: #
   body.tt-printing tr, body.tt-printing .tt-cell { break-inside: avoid; }
   body.tt-printing #tt-print img { max-width: 100%; max-height: 175mm; }
 }
+
+/* Halo des cours assurés par le professeur principal. */
+.tt-cell.tt-principal-teacher { position: relative; outline: 2px solid #9b65e8; outline-offset: -2px; box-shadow: 0 0 0 3px rgba(155,101,232,.22), 0 0 14px rgba(155,101,232,.28); border-radius: 9px; }
+.tt-cell.tt-principal-teacher::after { content: 'PROFESSEUR PRINCIPAL'; display: block; margin-top: 5px; color: #7440b4; font-size: 9px; font-weight: 800; letter-spacing: .045em; }
+html.dark-mode .tt-cell.tt-principal-teacher { outline-color: #bd91ff; box-shadow: 0 0 0 3px rgba(189,145,255,.18), 0 0 14px rgba(189,145,255,.22); }
+html.dark-mode .tt-cell.tt-principal-teacher::after { color: #d0b2ff; }
