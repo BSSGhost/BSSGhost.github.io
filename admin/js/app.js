@@ -5,6 +5,7 @@ import { icon } from './icons.js';
 import { createTimetables } from './timetables.js';
 import { $, esc, norm, debounce, initials, fmtDate, fmtDateTime, relTime, badge, statusBadge, empty, skeleton, paginate, pager, toast, modal, confirmDialog, formModal, field, input, select, barChart } from './ui.js';
 import { showAdminBulletin } from './bulletin.js';
+import { StudentsImportWizard } from './students.import.js';
 
 /* ============================== État & API ============================== */
 const S = { user: null, loaded: false, route: 'accueil', lastBackup: null,
@@ -252,7 +253,7 @@ function yearNew() {
 /* ============================== VUE : Élèves ============================== */
 function vStudents() {
   const f = S.ui.students;
-  return pageHead('Élèves', 'Dossiers et inscriptions', can('students.create') && activeClasses().length ? btn('Ajouter un élève', 'student-new', 'plus') : '') + need(() => `${filterBar('students', [
+  return pageHead('Élèves', 'Dossiers et inscriptions', can('students.create') && activeClasses().length ? btn('Importer une liste', 'student-import', 'upload', 'ghost') + btn('Ajouter un élève', 'student-new', 'plus') : '') + need(() => `${filterBar('students', [
     { key: 'cls', label: 'Classe', all: 'Toutes les classes', options: activeClasses().map((c) => ({ value: c.id, label: classLabel(c) })) },
     { key: 'year', label: 'Année', all: 'Toutes les années', options: (D.years || []).map((y) => ({ value: y.label, label: y.label })) },
     { key: 'status', label: 'Statut', all: 'Tous les statuts', options: STATUS_OPTS }])}<div id="list">${lStudents()}</div>`);
@@ -274,6 +275,20 @@ function studentView(id) {
     body: `<div class="ui-profile"><span class="ui-avatar ui-avatar--lg">${esc(initials(`${s.first_name} ${s.last_name}`))}</span><div><h3>${esc(s.first_name)} ${esc(s.last_name)}</h3>${statusBadge(s.is_active)}</div></div><dl class="ui-kv ui-kv--grid"><div><dt>Matricule</dt><dd>${esc(s.matricule)}</dd></div><div><dt>Genre</dt><dd>${esc(GENDER[s.gender] || '—')}</dd></div><div><dt>Naissance</dt><dd>${esc(fmtDate(s.birth_date))}</dd></div><div><dt>Classe</dt><dd>${esc(s.class_name || '—')}</dd></div><div><dt>Année scolaire</dt><dd>${esc(s.school_year || '—')}</dd></div></dl>`,
     footer: `<button type="button" class="ui-btn ui-btn--ghost" data-close>Fermer</button>${can('students.edit') ? `<button type="button" class="ui-btn ui-btn--primary" data-edit>${icon('pencil')}<span>Modifier</span></button>` : ''}` });
   m.el.querySelector('[data-edit]')?.addEventListener('click', () => { m.close(); studentEdit(id); });
+}
+function studentImport() {
+  if (!can('students.create')) return;
+  const classes = activeClasses();
+  if (!classes.length) { toast('Crée d’abord une classe active pour accueillir les élèves.', 'info'); return; }
+  const m = modal({ title: 'Importation groupée des élèves', size: 'lg', body: '<div id="importWizard"></div>' });
+  StudentsImportWizard({
+    classes,
+    schoolYears: D.years || [],
+    onImported: async (result) => {
+      m.close();
+      await mutate(async () => {}, `${Number(result.created || 0)} élève(s) importé(s).`);
+    }
+  });
 }
 function studentNew() {
   const classes = activeClasses();
@@ -772,7 +787,7 @@ const ACT = {
   toggle: (d) => toggleEntity(d),
   del: (d) => deleteEntity(d),
   'year-new': yearNew, 'year-view': (d) => yearView(d.id), 'year-edit': (d) => yearEdit(d.id),
-  'student-new': studentNew, 'student-view': (d) => studentView(d.id), 'student-edit': (d) => studentEdit(d.id), 'student-bulletin': (d) => showAdminStudentBulletin(d.id),
+  'student-new': studentNew, 'student-import': studentImport, 'student-view': (d) => studentView(d.id), 'student-edit': (d) => studentEdit(d.id), 'student-bulletin': (d) => showAdminStudentBulletin(d.id),
   'admin-new': adminNew,
   'teacher-new': teacherNew, 'teacher-view': (d) => teacherView(d.id), 'teacher-edit': (d) => teacherEdit(d.id),
   'class-new': classNew, 'class-edit': (d) => classEdit(d.id),
