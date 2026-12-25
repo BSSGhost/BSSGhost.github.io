@@ -711,7 +711,6 @@ async function loadClassesData() {
 function renderStudentsContent(data) {
   const rows = data.map(student => `
     <tr>
-      <td>${student.matricule || '—'}</td>
       <td>${student.last_name || '—'}</td>
       <td>${student.first_name || '—'}</td>
       <td>${student.class_name || 'Non affecté'}</td>
@@ -735,7 +734,6 @@ function renderStudentsContent(data) {
         <table>
           <thead>
             <tr>
-              <th>Matricule</th>
               <th>Nom</th>
               <th>Prénom</th>
               <th>Classe</th>
