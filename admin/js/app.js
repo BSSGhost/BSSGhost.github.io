@@ -928,11 +928,11 @@ function downloadPilotagePdf() {
 
   // Classement : le rapport indique clairement qu'il s'agit des lignes retournées par la recherche active.
   section('CLASSEMENT GÉNÉRAL', `Extrait du classement selon les filtres actifs · ${r.ranking_total || r.ranking?.length || 0} élève(s) correspondant aux critères.`);
-  const cols = [M, M + 12, M + 76, M + 116, M + 143, W - M];
+  const cols = [M, M + 12, M + 76, M + 143];
   const header = () => {
     setFill(C.navy); doc.roundedRect(M, y, CW, 8, 1.5, 1.5, 'F');
     doc.setFont('helvetica', 'bold'); doc.setFontSize(7); setText(C.white);
-    ['RANG', 'ÉLÈVE', 'CLASSE', 'SÉRIE', 'MOYENNE'].forEach((v, i) => doc.text(v, cols[i] + 2, y + 5.2));
+    ['RANG', 'ÉLÈVE', 'CLASSE', 'MOYENNE'].forEach((v, i) => doc.text(v, cols[i] + 2, y + 5.2));
     y += 10;
   };
   header();
@@ -944,8 +944,7 @@ function downloadPilotagePdf() {
     doc.text(String(row.rank ?? '—'), cols[0] + 2, y + 4);
     doc.text(doc.splitTextToSize(`${row.first_name} ${row.last_name}`, 61)[0], cols[1] + 2, y + 4);
     doc.text(doc.splitTextToSize(String(row.class_name || '—'), 38)[0], cols[2] + 2, y + 4);
-    doc.text(doc.splitTextToSize(String(row.series || '—'), 24)[0], cols[3] + 2, y + 4);
-    doc.text(row.general_average === null ? '—' : `${fmt(row.general_average)} / 20`, cols[4] + 2, y + 4);
+    doc.text(row.general_average === null ? '—' : `${fmt(row.general_average)} / 20`, cols[3] + 2, y + 4);
     y += 7;
   });
   if (!(r.ranking || []).length) {
