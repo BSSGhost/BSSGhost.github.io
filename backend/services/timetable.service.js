@@ -127,6 +127,7 @@ export async function handleAdminTimetables(h) {
   /* --- Liste --- */
   if (m === 'GET' && p === '/api/admin/timetables') {
     if (deny('timetable.view')) return true;
+    await db.execute(`CREATE TABLE IF NOT EXISTS class_principal_teachers (class_id BIGINT UNSIGNED NOT NULL PRIMARY KEY, teacher_id BIGINT UNSIGNED NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, KEY idx_class_principal_teacher (teacher_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
     const [rows] = await db.execute(`${TT_LIST} ORDER BY y.label DESC, c.name, FIELD(t.status,'PUBLISHED','DRAFT','ARCHIVED'), t.updated_at DESC`);
     return json(res, 200, { timetables: rows }), true;
   }
@@ -299,7 +300,10 @@ export async function handleTeacherTimetables(h) {
   if (req.method !== 'GET') return json(res, 405, { error: 'lecture_seule', message: 'Les emplois du temps sont en consultation uniquement.' }), true;
 
   if (p === '/api/teacher/timetables') {
+    await db.execute(`CREATE TABLE IF NOT EXISTS class_principal_teachers (class_id BIGINT UNSIGNED NOT NULL PRIMARY KEY, teacher_id BIGINT UNSIGNED NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, KEY idx_class_principal_teacher (teacher_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
     const [rows] = await db.execute(`SELECT t.id, t.class_id, c.name AS class_name, y.label AS school_year, t.title, t.kind, t.days, t.published_at, t.updated_at,
+      (SELECT cpt.teacher_id FROM class_principal_teachers cpt WHERE cpt.class_id=c.id LIMIT 1) AS principal_teacher_id,
+      (SELECT tp.full_name FROM class_principal_teachers cpt JOIN teachers tp ON tp.id=cpt.teacher_id WHERE cpt.class_id=c.id LIMIT 1) AS principal_teacher_name,
       d.original_name AS document_name, d.mime_type AS document_mime, d.size_bytes AS document_size
       FROM timetables t JOIN classes c ON c.id=t.class_id JOIN school_years y ON y.id=t.school_year_id LEFT JOIN timetable_documents d ON d.timetable_id=t.id
       WHERE ${VISIBLE} ORDER BY y.is_current DESC, c.name`, [teacher.id]);
@@ -307,7 +311,7 @@ export async function handleTeacherTimetables(h) {
     const byTt = new Map();
     if (ids.length) {
       const [sessions] = await db.execute(`${SESSION_SELECT} WHERE ts.timetable_id IN (${ids.map(() => '?').join(',')}) ORDER BY ts.day_of_week, ts.starts_at`.replace('SELECT ts.id,', 'SELECT ts.timetable_id, ts.id,'), ids);
-      sessions.forEach((s) => { if (!byTt.has(s.timetable_id)) byTt.set(s.timetable_id, []); byTt.get(s.timetable_id).push(shapeSession(s, { ids: false })); });
+      sessions.forEach((s) => { if (!byTt.has(s.timetable_id)) byTt.set(s.timetable_id, []); const timetable = rows.find((r) => Number(r.id) === Number(s.timetable_id)); byTt.get(s.timetable_id).push(shapeSession(s, { ids: false, principalTeacherId: timetable?.principal_teacher_id ?? null })); });
     }
     return json(res, 200, { timetables: rows.map((r) => ({ ...r, sessions: byTt.get(r.id) || [] })) }), true;
   }
