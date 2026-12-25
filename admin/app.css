@@ -411,3 +411,22 @@ button.ui-alert:hover { filter: brightness(.97); transform: translateX(2px); }
 .ui-table tr:hover td, .ui-table td { background: transparent; }
 .ui-table th { font-size: .72rem; }
 .ui-table td { font-size: .88rem; }
+
+
+/* Importation groupée des élèves */
+.student-import-wizard { display: grid; gap: 16px; min-width: 0; }
+.student-import-wizard > .ui-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.student-import-wizard #student-import-status { margin: 0; color: var(--muted, #64748b); font-size: .9rem; overflow-wrap: anywhere; }
+.student-import-wizard #student-import-summary { padding: 10px 12px; border: 1px solid var(--border, #e2e8f0); border-radius: 10px; font-size: .9rem; }
+.student-import-wizard .column-mapping-card { padding: 14px; border: 1px solid var(--border, #e2e8f0); border-radius: 12px; }
+.student-import-wizard .column-mapping-card h3 { margin: 0 0 12px; font-size: 1rem; }
+.student-import-wizard .mapping-table { display: grid; gap: 8px; }
+.student-import-wizard .mapping-table .tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(160px, 1fr); align-items: center; gap: 10px; }
+.student-import-wizard .mapping-table .th { color: var(--muted, #64748b); font-size: .78rem; font-weight: 700; }
+.student-import-wizard .mapping-table .td { min-width: 0; overflow-wrap: anywhere; font-size: .88rem; }
+.student-import-wizard .student-import-pagination { align-items: center; justify-content: space-between; margin-top: 12px; }
+.student-import-wizard #student-import-submit { justify-self: start; }
+.student-import-wizard .student-import-errors { margin: 8px 0 0; padding-left: 20px; color: #b45309; }
+@media (max-width: 560px) {
+  .student-import-wizard .mapping-table .tr { grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--border, #e2e8f0); }
+}
