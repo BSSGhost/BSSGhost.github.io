@@ -768,7 +768,7 @@ export function StudentsImportWizard(options = {}) {
     }
     const counts = {};
     Object.values(mapping).forEach((field) => { counts[field] = (counts[field] || 0) + 1; });
-    const duplicatedField = Object.entries(counts).find(([field, count]) => count > 1 && ['firstName', 'lastName', 'matricule', 'gender', 'birthDate', 'birthPlace'].includes(field));
+    const duplicatedField = Object.entries(counts).find(([field, count]) => count > 1 && ['firstName', 'lastName', 'gender', 'birthDate', 'birthPlace'].includes(field));
     if (duplicatedField) { status.textContent = `Le champ « ${duplicatedField[0]} » est associé à plusieurs colonnes.`; return; }
     const targetClassId = classSelect.value;
     if (!targetClassId) { status.textContent = 'Choisis une classe de destination.'; return; }
