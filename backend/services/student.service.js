@@ -13,12 +13,7 @@ import { hashCode } from '../server.js';
 const MAX_IMPORT_ROWS = 5000;
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10Mo
 
-/**
- * Générer un matricule unique
- * @param {object} db - Pool MySQL connection
- * @param {string} proposedMatricule - Matricule proposé
- * @returns {Promise<string>} - Matricule unique garanti
- */
+
 export async function generateUniqueMatricule(db, proposedMatricule) {
   // Nettoyer le matricule proposé
   const cleanMatricule = (proposedMatricule || '').trim().toUpperCase();
