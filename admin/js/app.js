@@ -533,10 +533,20 @@ function vBulletins() {
           <div><span>Résultats complets</span><strong>${results.filter((r) => r.complete).length}/${results.length}</strong></div>
         </div>
         <div class="bltn-hub-list-head"><div><h3>Liste des bulletins</h3><p>Un bulletin par élève. Les moyennes non calculables restent indiquées « À compléter ».</p></div><span class="bltn-hub-count">${results.length} élève(s)</span></div>
-        <div class="ui-table-card"><table class="ui-table"><thead><tr><th>Élève</th><th>Matricule</th><th>Moyenne</th><th>Rang</th><th>État</th><th></th></tr></thead><tbody>${results.map((r) => `<tr><td><strong>${esc(r.first_name)} ${esc(r.last_name)}</strong></td><td>${esc(r.matricule || '—')}</td><td><strong>${r.general_average === null ? '—' : Number(r.general_average).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2}) + '/20'}</strong></td><td>${rankFor(r)}</td><td>${r.complete ? badge('Prêt', 'green') : badge('À compléter', 'orange')}</td><td><button type="button" class="ghost-button prof-row-action" data-act="bulletin-preview" data-id="${esc(r.student_id)}">Aperçu</button></td></tr>`).join('')}</tbody></table></div>
+        <div class="ui-table-card"><table class="ui-table"><thead><tr><th>Élève</th><th>Matricule</th><th>Moyenne</th><th>Rang</th><th>État</th><th>Aperçu</th><th>Observation du conseil de classe</th></tr></thead><tbody>${results.map((r) => `<tr><td><strong>${esc(r.first_name)} ${esc(r.last_name)}</strong></td><td>${esc(r.matricule || '—')}</td><td><strong>${r.general_average === null ? '—' : Number(r.general_average).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2}) + '/20'}</strong></td><td>${rankFor(r)}</td><td>${r.complete ? badge('Prêt', 'green') : badge('À compléter', 'orange')}</td><td><button type="button" class="ghost-button prof-row-action" data-act="bulletin-preview" data-id="${esc(r.student_id)}">Aperçu</button></td><td class="bltn-observation-cell"><textarea class="ui-input bltn-observation-input" data-observation-input="${esc(r.student_id)}" maxlength="1500" rows="2" placeholder="Observation du conseil de classe…">${esc(r.observation || '')}</textarea><button type="button" class="ui-btn ui-btn--ghost bltn-observation-save" data-act="bulletin-observation-save" data-id="${esc(r.student_id)}">${icon('save')}<span>Enregistrer</span></button></td></tr>`).join('')}</tbody></table></div>
         <div class="bltn-hub-bottom"><span>${icon('shield-check')} Les bulletins sont générés à partir des résultats enregistrés. Aucune note n’est modifiée.</span><button type="button" class="ui-btn ui-btn--primary" data-act="bulletins-pdf">${icon('download')}<span>Générer le PDF de la classe</span></button></div>
       ` : ''}
     </section>`);
+}
+async function saveBulletinObservation(id) {
+  const state = S.ui.bulletins;
+  const field = document.querySelector(`[data-observation-input="${CSS.escape(String(id))}"]`);
+  const result = state.data?.results?.find((row) => String(row.student_id) === String(id));
+  if (!field || !result) return;
+  const observation = field.value.trim();
+  await api('/api/admin/bulletin-observations', { method: 'PUT', body: JSON.stringify({ class_id: state.classId, term_id: state.termId, student_id: id, observation }) });
+  result.observation = observation;
+  toast('Observation du conseil de classe enregistrée.', 'success');
 }
 async function loadClassBulletins() {
   if (!(can('reports.view') || can('reports.generate') || can('grades.view'))) {
@@ -853,7 +863,7 @@ const ACT = {
   del: (d) => deleteEntity(d),
   'year-new': yearNew, 'year-view': (d) => yearView(d.id), 'year-edit': (d) => yearEdit(d.id),
   'student-new': studentNew, 'student-import': studentImport, 'student-view': (d) => studentView(d.id), 'student-edit': (d) => studentEdit(d.id), 'student-bulletin': (d) => showAdminStudentBulletin(d.id),
-  'bulletins-load': loadClassBulletins, 'bulletins-pdf': exportClassBulletins, 'bulletin-preview': (d) => previewClassBulletin(d.id),
+  'bulletins-load': loadClassBulletins, 'bulletins-pdf': exportClassBulletins, 'bulletin-preview': (d) => previewClassBulletin(d.id), 'bulletin-observation-save': (d) => saveBulletinObservation(d.id),
   'admin-new': adminNew,
   'teacher-new': teacherNew, 'teacher-view': (d) => teacherView(d.id), 'teacher-edit': (d) => teacherEdit(d.id),
   'class-new': classNew, 'class-edit': (d) => classEdit(d.id),
