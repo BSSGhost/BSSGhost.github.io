@@ -184,6 +184,7 @@ export async function handleAdminTimetables(h) {
   /* --- Détail --- */
   if (one && m === 'GET') {
     if (deny('timetable.view')) return true;
+    await db.execute(`CREATE TABLE IF NOT EXISTS class_principal_teachers (class_id BIGINT UNSIGNED NOT NULL PRIMARY KEY, teacher_id BIGINT UNSIGNED NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, KEY idx_class_principal_teacher (teacher_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
     const [rows] = await db.execute(`${TT_LIST} WHERE t.id=? LIMIT 1`, [id]);
     if (!rows.length) return json(res, 404, { error: 'emploi_du_temps_introuvable' }), true;
     await db.execute(`CREATE TABLE IF NOT EXISTS class_principal_teachers (class_id BIGINT UNSIGNED NOT NULL PRIMARY KEY, teacher_id BIGINT UNSIGNED NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, KEY idx_class_principal_teacher (teacher_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
