@@ -108,6 +108,7 @@ function formatGradeForClient(value) {
 }
 
 function json(res, status, payload) {
+  if (res.headersSent || res.writableEnded) return true;
   const body = JSON.stringify(payload);
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -115,6 +116,7 @@ function json(res, status, payload) {
     'X-Content-Type-Options': 'nosniff'
   });
   res.end(body);
+  return true;
 }
 
 async function serveStatic(res, pathname, method = 'GET') {
