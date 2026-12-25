@@ -550,6 +550,7 @@ async function teacherApi(req, res, url) {
               [classId,subjectId,termId,teacher.id,coefficient,hasComposition]);
             const [assignmentRows] = await connection.execute('SELECT id FROM class_subjects WHERE class_id=? AND subject_id=? AND term_id=? LIMIT 1',[classId,subjectId,termId]);
             const assignmentId = assignmentRows[0].id;
+            try { const [locks] = await connection.execute('SELECT status FROM grade_submissions WHERE class_subject_id=? AND term_id=? LIMIT 1',[assignmentId,termId]); if (['SUBMITTED','APPROVED'].includes(locks[0]?.status)) throw new Error('notes_soumises'); } catch (error) { if (error?.code !== 'ER_NO_SUCH_TABLE') throw error; }
             const notes = record.notes && typeof record.notes === 'object' ? record.notes : {};
             for (const [clientId,note] of Object.entries(notes)) {
               const mapped = studentMap.get(clientId);
@@ -572,6 +573,7 @@ async function teacherApi(req, res, url) {
     } catch (error) {
       try { await connection.rollback(); } catch {}
       if (['classe_invalide','semestres_non_configures','coefficient_invalide','note_invalide','matiere_deja_attribuee'].includes(error.message)) return json(res,400,{error:error.message});
+      if (error.message === 'notes_soumises') return json(res,409,{error:'notes_soumises',message:'Cette matière a été soumise à l’administration. Vous ne pouvez plus modifier les notes avant son retour.'});
       if (error?.code === 'ER_DUP_ENTRY') return json(res,409,{error:'conflit_donnees'});
       throw error;
     } finally { connection.release(); }
