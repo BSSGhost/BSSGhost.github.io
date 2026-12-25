@@ -1108,6 +1108,32 @@ async function adminApi(req, res, url) {
       return json(res,500,{error:'serveur_indisponible',message:'Impossible de générer l’export.'});
     }
   }
+  if (req.method === 'PUT' && url.pathname === '/api/admin/bulletin-observations') {
+    if (!can('reports.generate') && !can('reports.view')) return json(res,403,{error:'droits_insuffisants'});
+    const body=await readJsonBody(req);
+    const classId=Number(body.class_id), termId=Number(body.term_id), studentId=Number(body.student_id);
+    const observation=String(body.observation ?? '').trim();
+    if (![classId,termId,studentId].every((v)=>Number.isSafeInteger(v)&&v>0) || observation.length>1500) return json(res,400,{error:'donnees_invalides'});
+    const [valid]=await db.execute(`SELECT e.id FROM enrollments e JOIN terms t ON t.school_year_id=e.school_year_id WHERE e.student_id=? AND e.class_id=? AND t.id=? AND e.status='ACTIVE' LIMIT 1`,[studentId,classId,termId]);
+    if(!valid.length) return json(res,404,{error:'eleve_classe_periode_introuvable'});
+    await db.execute(`CREATE TABLE IF NOT EXISTS bulletin_observations (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+      student_id BIGINT UNSIGNED NOT NULL,
+      class_id BIGINT UNSIGNED NOT NULL,
+      term_id BIGINT UNSIGNED NOT NULL,
+      observation TEXT NOT NULL,
+      updated_by BIGINT UNSIGNED NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (id),
+      UNIQUE KEY uq_bulletin_observation (student_id,class_id,term_id),
+      KEY idx_bulletin_observation_term (class_id,term_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+    await db.execute(`INSERT INTO bulletin_observations (student_id,class_id,term_id,observation,updated_by) VALUES (?,?,?,?,?)
+      ON DUPLICATE KEY UPDATE observation=VALUES(observation),updated_by=VALUES(updated_by),updated_at=CURRENT_TIMESTAMP`,[studentId,classId,termId,observation,user.id]);
+    await audit(db,user.id,'bulletin_observation_saved','bulletin_observation',req,{student_id:studentId,class_id:classId,term_id:termId});
+    return json(res,200,{ok:true});
+  }
   if (req.method === 'GET' && url.pathname === '/api/admin/results') {
     if (!can('reports.view') && !can('grades.view')) return json(res,403,{error:'droits_insuffisants'});
     const classId=Number(url.searchParams.get('class_id'));
@@ -1115,12 +1141,27 @@ async function adminApi(req, res, url) {
     if(![classId,termId].every(value=>Number.isSafeInteger(value)&&value>0))return json(res,400,{error:'parametres_invalides'});
     const [valid]=await db.execute('SELECT c.id,c.name,t.name AS term_name FROM classes c JOIN terms t ON t.school_year_id=c.school_year_id WHERE c.id=? AND t.id=? LIMIT 1',[classId,termId]);
     if(!valid.length)return json(res,404,{error:'classe_ou_semestre_introuvable'});
+    await db.execute(`CREATE TABLE IF NOT EXISTS bulletin_observations (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+      student_id BIGINT UNSIGNED NOT NULL,
+      class_id BIGINT UNSIGNED NOT NULL,
+      term_id BIGINT UNSIGNED NOT NULL,
+      observation TEXT NOT NULL,
+      updated_by BIGINT UNSIGNED NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (id),
+      UNIQUE KEY uq_bulletin_observation (student_id,class_id,term_id),
+      KEY idx_bulletin_observation_term (class_id,term_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
     const [students]=await db.execute(`SELECT e.id AS enrollment_id,st.id AS student_id,st.matricule,st.first_name,st.last_name
       FROM enrollments e JOIN students st ON st.id=e.student_id WHERE e.class_id=? AND e.status='ACTIVE' AND st.is_active=TRUE ORDER BY st.last_name,st.first_name`,[classId]);
     const [assignments]=await db.execute(`SELECT cs.id AS class_subject_id,s.name AS subject_name,cs.coefficient,s.has_composition
       FROM class_subjects cs JOIN subjects s ON s.id=cs.subject_id WHERE cs.class_id=? AND cs.term_id=? AND cs.is_active=TRUE ORDER BY s.name`,[classId,termId]);
     const [grades]=assignments.length && students.length ? await db.execute(`SELECT g.enrollment_id,g.class_subject_id,g.devoir1,g.devoir2,g.composition
       FROM student_grades g WHERE g.term_id=? AND g.class_subject_id IN (${assignments.map(()=>'?').join(',')}) AND g.enrollment_id IN (${students.map(()=>'?').join(',')})`,[termId,...assignments.map(a=>a.class_subject_id),...students.map(st=>st.enrollment_id)]) : [[]];
+    const [observations]=await db.execute('SELECT student_id,observation FROM bulletin_observations WHERE class_id=? AND term_id=?',[classId,termId]);
+    const observationMap=new Map(observations.map((row)=>[String(row.student_id),row.observation]));
     const gradeMap=new Map(grades.map((grade)=>[`${grade.enrollment_id}:${grade.class_subject_id}`,grade]));
     const subjectDefs=assignments.map((a)=>({id:a.class_subject_id,name:a.subject_name,coefficient:Number(a.coefficient),has_composition:Boolean(a.has_composition)}));
     const results=students.map((student)=>{
@@ -1134,7 +1175,7 @@ async function adminApi(req, res, url) {
         if(average===null)complete=false;
         return {...subject,devoir1:d1,devoir2:d2,composition:compo,average};
       });
-      return {student_id:student.student_id,enrollment_id:student.enrollment_id,matricule:student.matricule,first_name:student.first_name,last_name:student.last_name,subjects,complete,general_average:complete?calculateGeneralAverage(subjects):null};
+      return {student_id:student.student_id,enrollment_id:student.enrollment_id,matricule:student.matricule,first_name:student.first_name,last_name:student.last_name,subjects,complete,general_average:complete?calculateGeneralAverage(subjects):null,observation:observationMap.get(String(student.student_id)) || ''};
     });
     return json(res,200,{class:valid[0].name,term:valid[0].term_name,subjects:subjectDefs,results});
   }
