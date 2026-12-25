@@ -104,7 +104,7 @@ const teacherOf = (s) => s.teacher_name || s.teacher_label || '';
 function cellHtml(s) {
   if (!s) return '<div class="tt-cell tt-empty" aria-label="Créneau libre"><span>—</span></div>';
   if (s.kind === 'BREAK') return `<div class="tt-cell tt-break"><strong>${esc(subjectOf(s))}</strong></div>`;
-  return `<div class="tt-cell tt-course"><strong>${esc(subjectOf(s))}</strong>${teacherOf(s) ? `<span class="tt-teacher">${esc(teacherOf(s))}</span>` : ''}${s.room ? `<em class="tt-room">Salle ${esc(s.room)}</em>` : ''}</div>`;
+  return `<div class="tt-cell tt-course ${s.is_principal_teacher ? 'tt-principal-teacher' : ''}" ${s.is_principal_teacher ? 'aria-label="Cours du professeur principal"' : ''}><strong>${esc(subjectOf(s))}</strong>${teacherOf(s) ? `<span class="tt-teacher">${esc(teacherOf(s))}</span>` : ''}${s.room ? `<em class="tt-room">Salle ${esc(s.room)}</em>` : ''}</div>`;
 }
 
 /* Rendu lecture seule : tableau (ordinateur) + agenda par jour (smartphone). Tout texte est échappé. */
