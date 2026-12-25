@@ -120,3 +120,128 @@
 @media print {
   .bltn-watermark { display: none !important; }
 }
+
+
+/* Finition premium de l'aperçu du bulletin */
+.bltn-card {
+  width: min(780px, 100%);
+  border: 1px solid rgba(214, 224, 230, .9);
+  border-radius: 18px;
+  box-shadow: 0 32px 90px rgba(8, 25, 42, .28);
+}
+.bltn-head {
+  position: relative;
+  min-height: 112px;
+  gap: 18px;
+  padding: 22px 24px;
+  overflow: hidden;
+  color: #fff;
+  background:
+    radial-gradient(circle at 92% 8%, rgba(219, 178, 100, .26), transparent 26%),
+    linear-gradient(120deg, #10253d 0%, #174d59 65%, #16766d 100%);
+  border: 0;
+}
+.bltn-head::after {
+  content: "";
+  position: absolute;
+  right: -42px;
+  bottom: -94px;
+  width: 220px;
+  height: 220px;
+  border: 1px solid rgba(255,255,255,.13);
+  border-radius: 50%;
+  box-shadow: 0 0 0 18px rgba(255,255,255,.035), 0 0 0 38px rgba(255,255,255,.025);
+  pointer-events: none;
+}
+.bltn-logo {
+  position: relative;
+  z-index: 1;
+  width: 58px;
+  height: 58px;
+  padding: 7px;
+  border: 1px solid rgba(255,255,255,.3);
+  border-radius: 16px;
+  background: rgba(255,255,255,.96);
+  object-fit: contain;
+}
+.bltn-head-text { position: relative; z-index: 1; }
+.bltn-eyebrow {
+  color: #e8c47f;
+  font-size: 10px;
+  letter-spacing: .17em;
+}
+.bltn-head h3 { color: #fff; font-size: clamp(20px, 3vw, 25px); letter-spacing: -.025em; }
+.bltn-meta { color: rgba(238,245,248,.76); }
+.bltn-x { position: relative; z-index: 2; color: #fff; background: rgba(255,255,255,.12); }
+.bltn-x:hover { background: rgba(255,255,255,.22); color: #fff; }
+.bltn-body { padding: 24px; background: #f6f8fa; }
+.bltn-summary {
+  gap: 22px;
+  min-height: 132px;
+  margin-bottom: 22px;
+  padding: 22px 24px;
+  border: 1px solid #d9e8e4;
+  border-radius: 16px;
+  background: linear-gradient(120deg, #eaf5f2 0%, #fff 72%);
+  box-shadow: 0 8px 22px rgba(19, 70, 75, .055);
+}
+.bltn-summary-label { color: #58716f; font-size: 10px; letter-spacing: .1em; }
+.bltn-summary-value strong { color: #124d4c; font-size: 38px; letter-spacing: -.04em; }
+.bltn-summary-value span { color: #78908e; }
+.bltn-appreciation { gap: 7px; min-width: 150px; }
+.bltn-appreciation-label { color: #71828d; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+.bltn-appreciation-chip {
+  display: inline-flex;
+  justify-self: end;
+  padding: 6px 11px;
+  border: 1px solid #d4e7df;
+  border-radius: 999px;
+  background: #f0f8f4;
+  color: #17665a;
+  font-size: 12px;
+}
+.bltn-table-wrap {
+  border: 1px solid #e0e7ec;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 7px 20px rgba(18, 39, 57, .04);
+}
+.bltn-table thead th {
+  padding: 14px 16px;
+  background: #173b4a;
+  color: #fff;
+  font-size: 10px;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+.bltn-table thead th:first-child { border-radius: 12px 0 0 0; }
+.bltn-table thead th:last-child { border-radius: 0 12px 0 0; }
+.bltn-table tbody th, .bltn-table tbody td {
+  padding: 13px 16px;
+  border-bottom: 1px solid #edf1f3;
+  font-size: 13px;
+}
+.bltn-table tbody th { color: #23394a; font-weight: 700; }
+.bltn-table tbody tr:nth-child(even) { background: #f8fafb; }
+.bltn-table tbody tr:last-child th, .bltn-table tbody tr:last-child td { border-bottom: 0; }
+.bltn-foot {
+  padding: 16px 22px;
+  border-top: 1px solid #e5ebef;
+  background: #fff;
+}
+.bltn-btn { min-height: 42px; padding: 10px 17px; border-radius: 10px; transition: transform .18s ease, box-shadow .18s ease; }
+.bltn-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 15px rgba(17, 48, 69, .1); }
+.bltn-btn-secondary { border-color: #dce5e9; background: #f7f9fa; }
+.bltn-btn-primary { border-color: #176d67; background: linear-gradient(120deg, #155a5b, #168477); }
+@media (max-width: 600px) {
+  .bltn-head { min-height: 96px; padding: 16px; gap: 12px; }
+  .bltn-logo { width: 46px; height: 46px; padding: 5px; }
+  .bltn-body { padding: 14px; }
+  .bltn-summary { padding: 16px; gap: 12px; }
+  .bltn-summary-value strong { font-size: 30px; }
+  .bltn-appreciation { min-width: 112px; }
+  .bltn-table th, .bltn-table td { padding: 10px 8px; }
+  .bltn-col-num { width: auto; }
+  .bltn-foot { align-items: stretch; flex-direction: column; padding: 13px; }
+  .bltn-foot-main { display: grid; grid-template-columns: 1fr 1fr; }
+}
