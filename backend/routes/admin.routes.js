@@ -445,7 +445,6 @@ router.get(
       const [students] = await db.execute(
         `SELECT
            s.id,
-           s.matricule,
            s.first_name,
            s.last_name,
            s.gender
