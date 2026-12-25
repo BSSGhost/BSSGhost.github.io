@@ -115,6 +115,7 @@
     exportCsv: $('prof-export-csv'),
     saveBtn: $('prof-save-btn'),
     submitGradesBtn: $('prof-submit-grades-btn'),
+    gradeSubmissionStatus: $('prof-grade-submission-status'),
 
     editBanner: $('prof-edit-banner'),
     editTitle: $('prof-edit-title'),
@@ -461,6 +462,19 @@
     queueWorkspaceSync();
   }
 
+  async function refreshGradeSubmissionStatus() {
+    if (!els.gradeSubmissionStatus) return;
+    try {
+      const data = await profApi('/api/teacher/grade-submissions');
+      const latest = (data.submissions || [])[0];
+      if (!latest) { els.gradeSubmissionStatus.textContent = 'Aucune soumission récente.'; return; }
+      const labels = { SUBMITTED: 'En attente de validation', APPROVED: 'Notes validées par l’administration', REJECTED: 'Notes renvoyées pour correction' };
+      els.gradeSubmissionStatus.textContent = `${latest.class_name} · ${latest.subject_name} · ${latest.term_name} : ${labels[latest.status] || latest.status}${latest.review_note ? ' — ' + latest.review_note : ''}`;
+    } catch {
+      els.gradeSubmissionStatus.textContent = 'État de validation indisponible.';
+    }
+  }
+
   async function submitActiveGrades() {
     if (!activeClass || !activeSubject || !activeSem) {
       setSyncStatus('Ouvrez une matière et un semestre avant de soumettre les notes.', true);
@@ -484,6 +498,7 @@
         body: JSON.stringify({ class_id: assignment.class_id, class_subject_id: assignment.class_subject_id, term_id: assignment.term_id })
       });
       setSyncStatus(`Notes soumises à l’administration : ${result.completed}/${result.enrolled} élèves.`);
+      await refreshGradeSubmissionStatus();
       if (typeof showInfoDialog === 'function') showInfoDialog('Vos notes ont été transmises à l’administration pour validation.');
     } catch (error) {
       setSyncStatus(error.message || 'La soumission des notes a échoué.', true);
@@ -4699,6 +4714,7 @@
           try { await loadRemoteStore(); }
           catch (syncError) { setSyncStatus(`Chargement central impossible : ${syncError.message}. Réessayez avant de saisir des notes.`, true); store = {}; }
           showConsole();
+        await refreshGradeSubmissionStatus();
         }
       } catch (error) {
         showLoginError(els.loginError, error.message || t('prof_login_error'));
