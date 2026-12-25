@@ -111,14 +111,18 @@ function cellHtml(s) {
 export function gridHtml(grid) {
   if (!grid.rows.length) return '<p class="tt-none">Cet emploi du temps ne contient encore aucune séance.</p>';
   const head = `<tr><th class="tt-time-h" scope="col">Horaires</th>${grid.days.map((d) => `<th scope="col">${esc(d.label)}</th>`).join('')}</tr>`;
-  const body = grid.rows.map((r) => `<tr><th class="tt-time" scope="row">${esc(r.start)}<small>${esc(r.end)}</small></th>${r.fullBreak
-    ? `<td colspan="${grid.days.length}">${cellHtml(r.cells[grid.days[0].n])}</td>`
-    : grid.days.map((d) => `<td>${cellHtml(r.cells[d.n])}</td>`).join('')}</tr>`).join('');
+  const body = grid.rows.map((r) => {
+    const principalSlot = grid.days.some((d) => r.cells[d.n]?.is_principal_teacher);
+    return `<tr><th class="tt-time ${principalSlot ? 'tt-principal-time' : ''}" scope="row">${esc(r.start)}<small>${esc(r.end)}</small></th>${r.fullBreak
+      ? `<td colspan="${grid.days.length}">${cellHtml(r.cells[grid.days[0].n])}</td>`
+      : grid.days.map((d) => `<td>${cellHtml(r.cells[d.n])}</td>`).join('')}</tr>`;
+  }).join('');
   const agenda = grid.days.map((d) => {
     const items = grid.rows.map((r) => ({ r, s: r.cells[d.n] })).filter((x) => x.s);
-    return `<section class="tt-day"><h4>${esc(d.label)}</h4>${items.length ? items.map(({ r, s }) => `<div class="tt-item ${s.kind === 'BREAK' ? 'is-break' : ''}"><time>${esc(r.start)}<small>${esc(r.end)}</small></time>${cellHtml(s)}</div>`).join('') : '<p class="tt-noday">Pas de cours</p>'}</section>`;
+    return `<section class="tt-day"><h4>${esc(d.label)}</h4>${items.length ? items.map(({ r, s }) => `<div class="tt-item ${s.kind === 'BREAK' ? 'is-break' : ''}"><time class="${s.is_principal_teacher ? 'tt-principal-time' : ''}">${esc(r.start)}<small>${esc(r.end)}</small></time>${cellHtml(s)}</div>`).join('') : '<p class="tt-noday">Pas de cours</p>'}</section>`;
   }).join('');
-  return `<div class="tt-table-wrap"><table class="tt-table"><thead>${head}</thead><tbody>${body}</tbody></table></div><div class="tt-agenda">${agenda}</div>`;
+  const hasPrincipal = grid.rows.some((r) => grid.days.some((d) => r.cells[d.n]?.is_principal_teacher));
+  return `${hasPrincipal ? '<p class="tt-principal-legend"><span></span> Créneaux du professeur principal</p>' : ''}<div class="tt-table-wrap"><table class="tt-table"><thead>${head}</thead><tbody>${body}</tbody></table></div><div class="tt-agenda">${agenda}</div>`;
 }
 
 /* ------------------------ Contrôle réel des fichiers ------------------------ */
