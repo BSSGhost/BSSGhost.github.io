@@ -46,3 +46,9 @@ html.dark-mode .tt-wrap { --tt-line: #2c3a52; --tt-head: #223454; --tt-course: #
 .tt-cell.tt-principal-teacher::after { content: 'PROFESSEUR PRINCIPAL'; display: block; margin-top: 5px; color: #7440b4; font-size: 9px; font-weight: 800; letter-spacing: .045em; }
 html.dark-mode .tt-cell.tt-principal-teacher { outline-color: #bd91ff; box-shadow: 0 0 0 3px rgba(189,145,255,.18), 0 0 14px rgba(189,145,255,.22); }
 html.dark-mode .tt-cell.tt-principal-teacher::after { color: #d0b2ff; }
+
+.tt-time.tt-principal-time, .tt-agenda .tt-item time.tt-principal-time { position: relative; outline: 2px solid #9b65e8; outline-offset: -3px; box-shadow: inset 0 0 0 1px rgba(155,101,232,.12), 0 0 0 2px rgba(155,101,232,.16); border-radius: 8px; color: #7440b4; font-weight: 800; }
+.tt-principal-legend { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; color: #7440b4; font-size: 12px; font-weight: 700; }
+.tt-principal-legend span { display: inline-block; width: 13px; height: 13px; border: 2px solid #9b65e8; border-radius: 4px; box-shadow: 0 0 0 2px rgba(155,101,232,.18); }
+html.dark-mode .tt-time.tt-principal-time, html.dark-mode .tt-agenda .tt-item time.tt-principal-time { outline-color: #bd91ff; color: #d0b2ff; }
+html.dark-mode .tt-principal-legend { color: #d0b2ff; }
