@@ -579,10 +579,7 @@ export function StudentsImportWizard(options = {}) {
       </label>
       <div class="ui-row">
         <label class="ui-field"><span class="ui-label">Classe de destination</span>
-          <select class="ui-input" id="student-import-class"><option value="">Choisir une classe</option>${classes.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}${item.level ? ` — ${escapeHtml(item.level)}` : ''}</option>`).join('')}</select>
-        </label>
-        <label class="ui-field"><span class="ui-label">Année scolaire</span>
-          <select class="ui-input" id="student-import-year"><option value="">Choisir une année</option>${schoolYears.map((item) => `<option value="${escapeHtml(item.id)}" ${item.is_current ? 'selected' : ''}>${escapeHtml(item.label)}</option>`).join('')}</select>
+          <select class="ui-input" id="student-import-class"><option value="">Choisir une classe</option>${classes.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}${item.level ? ` — ${escapeHtml(item.level)}` : ''}${item.school_year ? ` · ${escapeHtml(item.school_year)}` : ''}</option>`).join('')}</select>
         </label>
       </div>
       <p id="student-import-status" role="status" aria-live="polite"></p>
@@ -594,7 +591,6 @@ export function StudentsImportWizard(options = {}) {
 
   const fileInput = target.querySelector('#student-import-file');
   const classSelect = target.querySelector('#student-import-class');
-  const yearSelect = target.querySelector('#student-import-year');
   const status = target.querySelector('#student-import-status');
   const summary = target.querySelector('#student-import-summary');
   const preview = target.querySelector('#student-import-preview');
@@ -749,11 +745,10 @@ export function StudentsImportWizard(options = {}) {
     const duplicatedField = Object.entries(counts).find(([field, count]) => count > 1 && ['firstName', 'lastName', 'matricule', 'gender', 'birthDate', 'birthPlace'].includes(field));
     if (duplicatedField) { status.textContent = `Le champ « ${duplicatedField[0]} » est associé à plusieurs colonnes.`; return; }
     const targetClassId = classSelect.value;
-    const schoolYearId = yearSelect.value || null;
     if (!targetClassId) { status.textContent = 'Choisis une classe de destination.'; return; }
     if (!selectedRows.size) { status.textContent = 'Sélectionne au moins un élève valide.'; return; }
 
-    busy = true; submit.disabled = true; fileInput.disabled = true; classSelect.disabled = true; yearSelect.disabled = true;
+    busy = true; submit.disabled = true; fileInput.disabled = true; classSelect.disabled = true;
     try {
       status.textContent = 'Préparation de la liste et vérification des doublons…';
       const duplicateDecisions = new Map();
@@ -791,7 +786,6 @@ export function StudentsImportWizard(options = {}) {
           rows: importRows,
           columnMapping: backendMapping,
           targetClassId,
-          schoolYearId,
           fileName: fileInput.files?.[0]?.name || null
         })
       });
@@ -816,7 +810,7 @@ export function StudentsImportWizard(options = {}) {
     } catch (error) {
       status.textContent = error?.message || 'Échec de l’importation.';
     } finally {
-      busy = false; fileInput.disabled = false; classSelect.disabled = false; yearSelect.disabled = false;
+      busy = false; fileInput.disabled = false; classSelect.disabled = false;
       updateSummary();
     }
   });
