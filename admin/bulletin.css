@@ -245,3 +245,12 @@
   .bltn-foot { align-items: stretch; flex-direction: column; padding: 13px; }
   .bltn-foot-main { display: grid; grid-template-columns: 1fr 1fr; }
 }
+
+/* Saisie des observations du conseil de classe dans le centre des bulletins */
+.bltn-observation-cell { min-width: 260px; }
+.bltn-observation-input { width: 100%; min-width: 240px; min-height: 58px; resize: vertical; padding: 9px 11px; border: 1px solid #dce5eb; border-radius: 10px; background: #fbfcfe; font: inherit; font-size: 12px; line-height: 1.45; }
+.bltn-observation-input:focus { outline: 3px solid rgba(32,112,157,.12); border-color: #4b91b4; background: #fff; }
+.bltn-observation-save { margin-top: 6px; min-height: 32px; padding: 6px 10px; font-size: 11px; }
+.bltn-observation-preview { margin: 0 0 18px; padding: 16px 18px; border: 1px solid #dce9e5; border-radius: 13px; background: linear-gradient(120deg,#f0f7f5,#fff); }
+.bltn-observation-preview strong { display:block; margin-bottom:7px; color:#245c58; font-size:11px; letter-spacing:.06em; text-transform:uppercase; }
+.bltn-observation-preview p { margin:0; color:#334b58; font-size:13px; line-height:1.65; white-space:pre-wrap; }
