@@ -202,7 +202,7 @@ function drawStudentPdf(doc, data, student, rank, schoolYear, logoData) {
     y += 18;
   }
 
-  if (y > 244) {
+  if (y > 222) {
     doc.addPage();
     y = drawPdfHeader(doc, data, student, schoolYear, logoData, true) + 8;
   } else {
