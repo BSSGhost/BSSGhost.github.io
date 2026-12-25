@@ -14,72 +14,16 @@ const MAX_IMPORT_ROWS = 5000;
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10Mo
 
 
-export async function generateUniqueMatricule(db, proposedMatricule) {
-  // Nettoyer le matricule proposé
-  const cleanMatricule = (proposedMatricule || '').trim().toUpperCase();
-  if (!cleanMatricule) {
-    // Générer un matricule par défaut si aucun fourni
-    return `SM-${Math.floor(Math.random() * 90000) + 10000}`;
-  }
-
-  // Vérifier si le matricule existe déjà
-  const [rows] = await db.execute(
-    'SELECT id FROM students WHERE matricule = ? AND is_active = TRUE',
-    [cleanMatricule]
-  );
-
-  if (rows.length === 0) {
-    return cleanMatricule; // Unique, on peut l'utiliser
-  }
-
-  // Matricule existant - ajouter un suffixe séquentiel
-  const base = cleanMatricule.replace(/[0-9]$/, '');
-  const lastNum = parseInt(cleanMatricule.replace(/^[^0-9]+/, ''), 10);
-  const newNum = lastNum + 1;
-  const newMatricule = base + newNum.toString().padStart(4, '0');
-
-  // Vérifier que ce nouveau matricule n'existe pas non plus
-  const [newRows] = await db.execute(
-    'SELECT id FROM students WHERE matricule = ? AND is_active = TRUE',
-    [newMatricule]
-  );
-
-  if (newRows.length === 0) {
-    return newMatricule;
-  }
-
-  // Si on arrive ici, essayer avec un numéro plus élevé
-  return generateUniqueMatricule(db, proposedMatricule + '1');
-}
-
 /**
- * Vérifier si un élève existe déjà (doublon)
- * @param {object} db - Pool MySQL connection
- * @param {string} matricule - Matricule de l'élève
- * @param {string} externalId - External ID optionnel
- * @returns {Promise<object>} - { exists: boolean, studentId: number | null }
+ * Vérifier si un élève existe déjà à partir de son nom et prénom.
+ * L'identifiant technique interne reste géré par la base de données.
  */
-export async function checkStudentExists(db, matricule, externalId = null) {
-  try {
-    let query = 'SELECT id FROM students WHERE matricule = ? AND is_active = TRUE';
-    const params = [matricule];
-
-    if (externalId) {
-      query += ' OR external_id = ?';
-      params.push(externalId);
-    }
-
-    const [rows] = await db.execute(query, params);
-
-    if (rows.length > 0) {
-      return { exists: true, studentId: rows[0].id };
-    }
-
-    return { exists: false, studentId: null };
-  } catch (error) {
-    console.error('Erreur vérification doublon élève:', error);
-    throw error;
-  }
+export async function checkStudentExists(db, firstName, lastName) {
+  const [rows] = await db.execute(
+    'SELECT id FROM students WHERE first_name=? AND last_name=? AND is_active=TRUE LIMIT 1',
+    [String(firstName || '').trim(), String(lastName || '').trim()]
+  );
+  return rows.length ? { exists: true, studentId: rows[0].id } : { exists: false, studentId: null };
 }
 
 /**
@@ -417,7 +361,6 @@ export function buildStudentFromRow(row, columnMapping) {
 
   const firstName = normalizeField(getColumn(columnMapping.firstName));
   const lastName = normalizeField(getColumn(columnMapping.lastName));
-  const matricule = normalizeField(getColumn(columnMapping.matricule));
   const gender = getColumn(columnMapping.gender);
   const birthDate = getColumn(columnMapping.birthDate);
   const birthPlace = getColumn(columnMapping.birthPlace);
@@ -431,7 +374,6 @@ export function buildStudentFromRow(row, columnMapping) {
   return {
     firstName,
     lastName,
-    matricule: matricule || undefined,
     gender: gender || 'UNSPECIFIED',
     birthDate: birthDate || null,
     birthPlace: birthPlace || null,
@@ -525,26 +467,13 @@ export async function getSchoolYears(db) {
  */
 export async function processImportRow(db, studentData, existingClasses) {
   try {
-    // Normaliser et garantir l'unicité du matricule
-    if (studentData.matricule) {
-      // Vérifier/unicité en base en utilisant la fonction dédiée
-      studentData.matricule = await generateUniqueMatricule(db, studentData.matricule);
-    } else {
-      // Aucun matricule fourni - en générer un unique
-      studentData.matricule = await generateUniqueMatricule(db, null);
-    }
-
-    // Vérifier si l'élève existe déjà (par matricule, après génération)
-    let existsCheck = { exists: false };
-    if (studentData.matricule) {
-      existsCheck = await checkStudentExists(db, studentData.matricule);
-    }
+    // Vérifier les doublons sur l'identité de l'élève.
+    const existsCheck = await checkStudentExists(db, studentData.firstName, studentData.lastName);
 
     if (existsCheck.exists) {
       return {
         status: 'duplicate',
         reason: 'déjà_inscrit',
-        matricule: studentData.matricule,
       };
     }
 
@@ -565,7 +494,6 @@ export async function processImportRow(db, studentData, existingClasses) {
     return {
       status: 'valid',
       student: {
-        matricule: studentData.matricule || `auto-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         first_name: studentData.firstName,
         last_name: studentData.lastName,
         gender: studentData.gender,
