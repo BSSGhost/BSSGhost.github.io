@@ -15,6 +15,7 @@ import mysql from 'mysql2/promise';
 import { getDbSslConfig } from './db-ssl.js';
 import { isPublicStaticPath } from './security/static-policy.js';
 import { handleAdminTimetables, handleTeacherTimetables } from './backend/services/timetable.service.js';
+import { handleAdminSchoolManagement, handleTeacherSchoolManagement } from './backend/services/school-management.service.js';
 import { handleAdminDeletions } from './backend/services/admin-delete.service.js';
 import { handleAdminCreate, creatableRoles } from './backend/services/admin-create.service.js';
 import { handleAdminSchoolYearUpdate } from './backend/services/school-year.service.js';
@@ -404,6 +405,7 @@ async function teacherApi(req, res, url) {
   const teacher = context.teacher;
   if (req.method === 'GET' && url.pathname === '/api/teacher/me') return json(res, 200, { ok: true, user: teacher });
   if (await handleTeacherTimetables({ req, res, url, db, teacher, json, auditTeacher })) return;
+  if (await handleTeacherSchoolManagement({ req, res, url, db, teacher, json, readJsonBody, auditTeacher })) return;
   if (allowChange) {
     const body = await readJsonBody(req);
     const oldPassword = String(body.oldPassword || '');
@@ -619,6 +621,7 @@ async function teacherApi(req, res, url) {
       WHERE cs.id=? AND cs.teacher_id=? AND cs.is_active=TRUE AND e.id=? AND e.status='ACTIVE' AND t.id=? AND t.is_closed=FALSE LIMIT 1`,
       [classSubjectId, teacher.id, enrollmentId, termId]);
     if (!allowed.length) return json(res, 403, { error: 'saisie_non_autorisee' });
+    try { const [locks] = await db.execute('SELECT status FROM grade_submissions WHERE class_subject_id=? AND term_id=? LIMIT 1',[classSubjectId,termId]); if (['SUBMITTED','APPROVED'].includes(locks[0]?.status)) return json(res,409,{error:'notes_soumises',message:'Les notes ont été soumises à l’administration. Attendez le retour avant de les modifier.'}); } catch (error) { if (error?.code !== 'ER_NO_SUCH_TABLE') throw error; }
     await db.execute(`INSERT INTO student_grades (enrollment_id,class_subject_id,term_id,devoir1,devoir2,composition,updated_by_teacher_id)
       VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE devoir1=VALUES(devoir1),devoir2=VALUES(devoir2),composition=VALUES(composition),updated_by_teacher_id=VALUES(updated_by_teacher_id)`,
       [enrollmentId, classSubjectId, termId, notes.devoir1, notes.devoir2, notes.composition, teacher.id]);
@@ -871,6 +874,7 @@ async function adminApi(req, res, url) {
   }
   const can = (permission) => user.permissions.includes(permission);
   if (await handleAdminTimetables({ req, res, url, db, user, can, json, readJsonBody, audit })) return;
+  if (await handleAdminSchoolManagement({ req, res, url, db, user, can, json, readJsonBody, audit })) return;
   if (await handleAdminDeletions({ req, res, url, db, user, can, json, readJsonBody, audit })) return;
   if (await handleAdminSchoolYearUpdate({ req, res, url, db, user, can, json, readJsonBody, audit })) return;
   const patchMatch = url.pathname.match(/^\/api\/admin\/(classes|students|teachers|subjects)\/(\d+)$/);
