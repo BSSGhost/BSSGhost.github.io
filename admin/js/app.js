@@ -860,7 +860,7 @@ function downloadPilotagePdf() {
       setFill(C.pale); doc.roundedRect(bx, y, bw, 4.2, 2, 2, 'F');
       setFill(color); doc.roundedRect(bx, y, Math.max(value > 0 ? 1.2 : 0, bw * Math.max(0, value) / max), 4.2, 2, 2, 'F');
       doc.setFont('helvetica', 'bold'); doc.setFontSize(8); setText(C.ink);
-      doc.text(`${fmt(value, 2)}${suffix}`, W - M, y + 3.2, { align: 'right' });
+      doc.text(`${suffix === ' élèves' ? Math.round(value).toLocaleString('fr-FR') : fmt(value, 2)}${suffix}`, W - M, y + 3.2, { align: 'right' });
       y += 8;
     });
     y += 3;
@@ -909,8 +909,8 @@ function downloadPilotagePdf() {
 
   // Comparaison au seuil retenu
   const thresholdRows = [
-    { name: `Atteignent le seuil (≥ ${r.threshold}/20)`, count: Number(s.at_least_threshold || 0) },
-    { name: `Sous le seuil (< ${r.threshold}/20)`, count: Number(s.below_threshold || 0) }
+    { name: `Atteignent le seuil (à partir de ${r.threshold}/20)`, count: Number(s.at_least_threshold || 0) },
+    { name: `Sous le seuil (en dessous de ${r.threshold}/20)`, count: Number(s.below_threshold || 0) }
   ];
   barRows('INDICATEUR DE RÉUSSITE', thresholdRows, (item) => item.count, (item) => item.name, C.green, ' élèves', 2);
 
