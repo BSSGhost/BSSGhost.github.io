@@ -332,7 +332,16 @@ async function adminContext(req, db, allowPasswordChange=false) {
   const user = rows[0];
   if (user.must_change_password && !allowPasswordChange) return { error: 'changement_mot_de_passe_requis', user };
   const [perms] = await db.execute('SELECT p.name FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=?', [user.role_id]);
-  return { user: { id:user.admin_user_id, email:user.email, full_name:user.full_name, role_id:user.role_id, role_name:user.role_name, must_change_password:Boolean(user.must_change_password), permissions:perms.map(x=>x.name) }, tokenHash };
+  const permissionNames = new Set(perms.map((x) => x.name));
+  // Les droits du module Emplois du temps sont aussi garantis par rôle :
+  // cela évite qu'une attribution role_permissions incomplète masque toute la rubrique.
+  const timetablePermissions = user.role_name === 'principal'
+    ? ['timetable.view', 'timetable.create', 'timetable.edit', 'timetable.delete', 'timetable.publish', 'timetable.upload']
+    : user.role_name === 'pedagogical'
+      ? ['timetable.view', 'timetable.create', 'timetable.edit', 'timetable.publish', 'timetable.upload']
+      : [];
+  timetablePermissions.forEach((permission) => permissionNames.add(permission));
+  return { user: { id:user.admin_user_id, email:user.email, full_name:user.full_name, role_id:user.role_id, role_name:user.role_name, must_change_password:Boolean(user.must_change_password), permissions:[...permissionNames] }, tokenHash };
 }
 async function teacherContext(req, db, allowPasswordChange=false) {
   const token = cookieValue(req, 'teacher_session');
