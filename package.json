@@ -17,7 +17,8 @@
     "install-test-schema": "node scripts/install-test-schema.mjs",
     "restore-test-backup": "node scripts/restore-test-backup.mjs",
     "validate-pdfs": "node scripts/generate-pdf-validation.mjs",
-    "install-tidb-schema": "node scripts/install-tidb-schema.mjs"
+    "install-tidb-schema": "node scripts/install-tidb-schema.mjs",
+    "install-school-management": "node scripts/install-school-management.mjs"
   },
   "engines": {
     "node": ">=18"
