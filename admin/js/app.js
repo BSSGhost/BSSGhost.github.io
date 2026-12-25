@@ -549,9 +549,14 @@ async function loadClassBulletins() {
   renderRoute(false);
 }
 async function previewClassBulletin(id) {
-  const student = (D.students || []).find((s) => String(s.id) === String(id));
   const state = S.ui.bulletins;
-  if (!student || !state.data) return;
+  const result = state.data?.results?.find((row) => String(row.student_id) === String(id));
+  if (!result || !state.data) return;
+  const classe = (D.classes || []).find((c) => String(c.id) === String(state.classId));
+  const student = {
+    id: result.student_id, first_name: result.first_name, last_name: result.last_name,
+    matricule: result.matricule, class_name: state.data.class, school_year: classe?.school_year || ''
+  };
   await showAdminBulletin({ student, classId: state.classId, termId: state.termId, api });
 }
 function exportClassBulletins() {
@@ -893,7 +898,7 @@ document.addEventListener('change', (e) => {
     state.termId = String((D.terms || []).find((t) => !classe || String(t.school_year_id) === String(classe.school_year_id))?.id || '');
     renderRoute(false); return;
   }
-  if (e.target.matches('[data-bulletin-term]')) { S.ui.bulletins.termId = e.target.value; S.ui.bulletins.data = null; return; }
+  if (e.target.matches('[data-bulletin-term]')) { S.ui.bulletins.termId = e.target.value; S.ui.bulletins.data = null; renderRoute(false); return; }
   if (e.target.closest('[data-pilotage-form]')) runResults();
 });
 document.addEventListener('input', debounce((e) => {
