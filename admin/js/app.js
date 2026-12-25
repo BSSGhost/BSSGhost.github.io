@@ -18,7 +18,7 @@ const S = { user: null, loaded: false, route: 'accueil', lastBackup: null,
     results: { cls: '', term: '', data: null, page: 1, year: '', period: 'annual', series: '', threshold: '', search: '', sort: 'desc' },
     bulletins: { classId: '', termId: '', data: null },
     logs: { q: '', actor: '', type: '', page: 1 },
-    attendance: { classId: '', date: new Date().toISOString().slice(0,10), loadedFor: '', students: [] },
+    attendance: { classId: '', date: new Date().toISOString().slice(0,10), loadedFor: '', students: [], history: { classId: '', from: new Date(Date.now()-29*86400000).toISOString().slice(0,10), to: new Date().toISOString().slice(0,10), search: '', status: '', page: 1, data: null } },
     control: { yearId: '', loadedFor: '', data: null }
   } };
 const D = {};
@@ -177,6 +177,23 @@ function vAttendance() {
     </form></section>
     <section class="ui-card"><div class="ui-card-head"><div><h2>Registre de présence</h2><p class="ui-card-sub">Présent, absent, en retard ou absence justifiée.</p></div></div>
     ${f.students.length?`<div class="ui-table-card"><table class="ui-table"><thead><tr><th>Élève</th><th>Statut</th><th>Justification / observation</th></tr></thead><tbody>${f.students.map(s=>`<tr><td><strong>${esc(s.first_name)} ${esc(s.last_name)}</strong></td><td><select class="ui-input attendance-status" data-id="${s.enrollment_id}"><option value="PRESENT" ${s.status==='PRESENT'?'selected':''}>Présent</option><option value="ABSENT" ${s.status==='ABSENT'?'selected':''}>Absent</option><option value="LATE" ${s.status==='LATE'?'selected':''}>En retard</option><option value="EXCUSED" ${s.status==='EXCUSED'?'selected':''}>Justifié</option></select></td><td><input class="ui-input attendance-reason" data-id="${s.enrollment_id}" maxlength="500" placeholder="Motif (facultatif)" value="${esc(s.reason||'')}"></td></tr>`).join('')}</tbody></table></div>`:`<div class="ui-empty"><span class="ui-empty-icon">${icon('calendar-check')}</span><h3>Aucun appel chargé</h3><p>Choisissez une classe et une date, puis cliquez sur Afficher.</p></div>`}
+    </section>
+    <section class="ui-card">
+      <div class="ui-card-head"><div><h2>Historique des absences & retards</h2><p class="ui-card-sub">Retrouve les appels déjà enregistrés et filtre les résultats.</p></div><button class="ui-btn ui-btn--primary" type="button" data-act="attendance-history-load">${icon('search')}<span>Rechercher</span></button></div>
+      <form class="ui-filters" data-attendance-history-form>
+        <label class="ui-field"><span class="ui-label">Classe</span><select class="ui-input" name="class_id"><option value="">Toutes les classes</option>${classes.map(x=>`<option value="${x.id}" ${String(x.id)===String(f.history.classId)?'selected':''}>${esc(classLabel(x))}</option>`).join('')}</select></label>
+        <label class="ui-field"><span class="ui-label">Du</span><input class="ui-input" type="date" name="from" value="${esc(f.history.from)}"></label>
+        <label class="ui-field"><span class="ui-label">Au</span><input class="ui-input" type="date" name="to" value="${esc(f.history.to)}"></label>
+        <label class="ui-field"><span class="ui-label">Élève</span><input class="ui-input" name="search" maxlength="120" placeholder="Nom ou prénom" value="${esc(f.history.search)}"></label>
+        <label class="ui-field"><span class="ui-label">Statut</span><select class="ui-input" name="status"><option value="">Tous les statuts</option><option value="ABSENT" ${f.history.status==='ABSENT'?'selected':''}>Absent</option><option value="LATE" ${f.history.status==='LATE'?'selected':''}>En retard</option><option value="EXCUSED" ${f.history.status==='EXCUSED'?'selected':''}>Justifié</option><option value="PRESENT" ${f.history.status==='PRESENT'?'selected':''}>Présent</option></select></label>
+      </form>
+      ${f.history.data?(() => {
+        const h=f.history.data, rows=h.items||[], names={PRESENT:'Présent',ABSENT:'Absent',LATE:'En retard',EXCUSED:'Justifié'};
+        const tones={PRESENT:'green',ABSENT:'red',LATE:'orange',EXCUSED:'blue'};
+        return `<div class="ui-kpis"><article class="ui-kpi"><span>Enregistrements</span><strong>${h.total}</strong></article><article class="ui-kpi"><span>Absences</span><strong>${h.summary?.ABSENT||0}</strong></article><article class="ui-kpi"><span>Retards</span><strong>${h.summary?.LATE||0}</strong></article><article class="ui-kpi"><span>Justifiés</span><strong>${h.summary?.EXCUSED||0}</strong></article></div>
+        ${rows.length?`<div class="ui-table-card"><table class="ui-table"><thead><tr><th>Date</th><th>Élève</th><th>Classe</th><th>Statut</th><th>Motif / observation</th><th>Enregistré par</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${esc(fmtDate(x.attendance_date))}</td><td><strong>${esc(x.first_name)} ${esc(x.last_name)}</strong></td><td>${esc(x.class_name)}</td><td>${badge(names[x.status]||x.status,tones[x.status]||'neutral')}</td><td>${esc(x.reason||'—')}</td><td>${esc(x.recorded_by||'—')}</td></tr>`).join('')}</tbody></table></div>`:'<div class="ui-empty"><h3>Aucun résultat</h3><p>Aucun appel ne correspond à ces critères.</p></div>'}
+        <div class="ui-card-foot"><span class="ui-card-sub">Page ${h.page} sur ${Math.max(1,h.pages)} · ${h.total} résultat(s)</span><div class="ui-actions"><button type="button" class="ui-btn ui-btn--ghost" data-act="attendance-history-page" data-page="${Math.max(1,h.page-1)}" ${h.page<=1?'disabled':''}>Précédent</button><button type="button" class="ui-btn ui-btn--ghost" data-act="attendance-history-page" data-page="${Math.min(h.pages,h.page+1)}" ${h.page>=h.pages?'disabled':''}>Suivant</button></div></div>`;
+      })():'<div class="ui-empty"><span class="ui-empty-icon">${icon('history')}</span><h3>Historique non chargé</h3><p>Choisis tes critères puis clique sur Rechercher.</p></div>'}
     </section>`;
 }
 async function loadAttendance() {
@@ -191,6 +208,26 @@ async function saveAttendance() {
   const records=f.students.map(s=>({enrollment_id:s.enrollment_id,status:form.querySelector(`.attendance-status[data-id="${s.enrollment_id}"]`)?.value||'PRESENT',reason:form.querySelector(`.attendance-reason[data-id="${s.enrollment_id}"]`)?.value||''}));
   await api('/api/admin/attendance',{method:'PUT',body:JSON.stringify({class_id:f.classId,date:f.date,records})});
   f.loadedFor=`${f.classId}|${f.date}`; toast('Appel enregistré avec succès.');
+}
+async function loadAttendanceHistory(page) {
+  const f=S.ui.attendance.history, form=document.querySelector('[data-attendance-history-form]');
+  if(form) {
+    f.classId=form.querySelector('[name=class_id]').value;
+    f.from=form.querySelector('[name=from]').value;
+    f.to=form.querySelector('[name=to]').value;
+    f.search=form.querySelector('[name=search]').value.trim();
+    f.status=form.querySelector('[name=status]').value;
+  }
+  if(f.from && f.to && f.from>f.to) { toast('La date de début doit précéder la date de fin.','error'); return; }
+  f.page=Number(page)||1;
+  const params=new URLSearchParams({page:String(f.page),page_size:'25'});
+  if(f.classId) params.set('class_id',f.classId);
+  if(f.from) params.set('from',f.from);
+  if(f.to) params.set('to',f.to);
+  if(f.search) params.set('search',f.search);
+  if(f.status) params.set('status',f.status);
+  try { f.data=await api('/api/admin/attendance/history?'+params.toString()); renderRoute(false); }
+  catch(e) { toast(e.message||'Impossible de charger l’historique.','error'); }
 }
 function vControl() {
   const f=S.ui.control, years=D.years||[], selected=f.yearId||String(cur()?.id||'');
@@ -1050,6 +1087,8 @@ const ACT = {
   'student-new': studentNew, 'student-import': studentImport, 'student-view': (d) => studentView(d.id), 'student-edit': (d) => studentEdit(d.id), 'student-bulletin': (d) => showAdminStudentBulletin(d.id),
   'attendance-load': () => { const f=S.ui.attendance; const form=document.querySelector('[data-attendance-form]'); f.classId=form?.querySelector('[name=class_id]')?.value||f.classId; f.date=form?.querySelector('[name=date]')?.value||f.date; f.loadedFor=''; loadAttendance(); },
   'attendance-save': saveAttendance,
+  'attendance-history-load': () => loadAttendanceHistory(1),
+  'attendance-history-page': (d) => loadAttendanceHistory(d.page),
   'control-load': () => { const form=document.querySelector('[data-control-form]'); const year=form?.querySelector('[name=year_id]')?.value||S.ui.control.yearId||cur()?.id; S.ui.control.yearId=String(year||''); S.ui.control.loadedFor=''; loadControl(year); },
   'grade-review': (d) => reviewGradeSubmission(d.id,d.status),
   'bulletins-load': loadClassBulletins, 'bulletins-pdf': exportClassBulletins, 'bulletin-preview': (d) => previewClassBulletin(d.id), 'bulletin-observation-save': (d) => saveBulletinObservation(d.id),
