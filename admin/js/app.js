@@ -138,7 +138,7 @@ function renderBell() {
 const ACTIONS = {
   login: ['Connexion', 'key-round', 'connexion'], password_changed: ['Mot de passe modifié', 'lock', 'securite', true],
   school_year_created: ['Année scolaire créée', 'calendar-days', 'creation', true], class_created: ['Classe créée', 'school', 'creation'], school_year_updated: ['Dates de l’année scolaire modifiées', 'calendar-days', 'modification'], class_updated: ['Classe modifiée', 'school', 'modification'],
-  student_created: ['Élève ajouté', 'user-plus', 'creation'], student_updated: ['Fiche élève modifiée', 'graduation-cap', 'modification'],
+  student_created: ['Élève ajouté', 'user-plus', 'creation'], students_imported: ['Importation groupée d’élèves', 'users', 'creation', true], student_updated: ['Fiche élève modifiée', 'graduation-cap', 'modification'],
   teacher_created: ['Compte professeur créé', 'presentation', 'creation', true], teacher_updated: ['Professeur modifié', 'presentation', 'modification'],
   subject_created: ['Matière créée', 'book-open', 'creation'], subject_updated: ['Matière modifiée', 'book-open', 'modification'], class_subject_assigned: ['Affectation enregistrée', 'link', 'creation'],
   timetable_created: ['Emploi du temps créé', 'clock', 'creation'], timetable_imported: ['Emploi du temps importé', 'upload', 'creation'], timetable_updated: ['Emploi du temps modifié', 'clock', 'modification'],
