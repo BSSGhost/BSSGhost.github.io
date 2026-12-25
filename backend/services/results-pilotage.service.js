@@ -241,7 +241,7 @@ export async function getResultsPilotage(db, params = {}) {
   }
 
   let filtered = ranking.filter((row) => {
-    if (search && !`${row.first_name} ${row.last_name} ${row.matricule}`.toLowerCase().includes(search)) return false;
+    if (search && !`${row.first_name} ${row.last_name}`.toLowerCase().includes(search)) return false;
     if (params.threshold !== undefined && params.threshold !== '' && row.general_average === null) return false;
     if (params.threshold !== undefined && params.threshold !== '' && row.general_average < threshold) return false;
     return true;
