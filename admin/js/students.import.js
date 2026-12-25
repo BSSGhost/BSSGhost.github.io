@@ -599,13 +599,14 @@ export function StudentsImportWizard(options = {}) {
     <div class="student-import-wizard">
       <label class="ui-field"><span class="ui-label">Fichier des élèves</span>
         <input class="ui-input" id="student-import-file" type="file" accept=".csv,.xlsx,.xls,.pdf,.docx" />
+        <span class="ui-hint">Excel, PDF avec texte sélectionnable ou Word (.docx). Taille maximale : 10 Mo.</span>
       </label>
       <div class="ui-row">
         <label class="ui-field"><span class="ui-label">Classe de destination</span>
           <select class="ui-input" id="student-import-class"><option value="">Choisir une classe</option>${classes.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}${item.level ? ` — ${escapeHtml(item.level)}` : ''}${item.school_year ? ` · ${escapeHtml(item.school_year)}` : ''}</option>`).join('')}</select>
         </label>
       </div>
-      <p id="student-import-status" role="status" aria-live="polite"></p>
+      <div id="student-import-status" role="status" aria-live="polite"></div>
       <div id="student-import-summary" aria-live="polite"></div>
       <div id="column-mapping-controls"></div>
       <div id="student-import-preview"></div>
