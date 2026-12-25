@@ -164,6 +164,13 @@ function describe(log) {
 
 
 /* ============================== Assiduité & contrôle pédagogique ============================== */
+function renderAttendanceHistory(h) {
+  if (!h) return '<div class="ui-empty"><span class="ui-empty-icon">'+icon('history')+'</span><h3>Historique non chargé</h3><p>Choisis tes critères puis clique sur Rechercher.</p></div>';
+  const rows=h.items||[], names={PRESENT:'Présent',ABSENT:'Absent',LATE:'En retard',EXCUSED:'Justifié'};
+  const tones={PRESENT:'green',ABSENT:'red',LATE:'orange',EXCUSED:'blue'}, summary=h.summary||{};
+  const table=rows.length ? '<div class="ui-table-card"><table class="ui-table"><thead><tr><th>Date</th><th>Élève</th><th>Classe</th><th>Statut</th><th>Motif / observation</th><th>Enregistré par</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(fmtDate(x.attendance_date))+'</td><td><strong>'+esc(x.first_name)+' '+esc(x.last_name)+'</strong></td><td>'+esc(x.class_name)+'</td><td>'+badge(names[x.status]||x.status,tones[x.status]||'neutral')+'</td><td>'+esc(x.reason||'—')+'</td><td>'+esc(x.recorded_by||'—')+'</td></tr>').join('')+'</tbody></table></div>' : '<div class="ui-empty"><h3>Aucun résultat</h3><p>Aucun appel ne correspond à ces critères.</p></div>';
+  return '<div class="ui-kpis"><article class="ui-kpi"><span>Enregistrements</span><strong>'+h.total+'</strong></article><article class="ui-kpi"><span>Absences</span><strong>'+(summary.ABSENT||0)+'</strong></article><article class="ui-kpi"><span>Retards</span><strong>'+(summary.LATE||0)+'</strong></article><article class="ui-kpi"><span>Justifiés</span><strong>'+(summary.EXCUSED||0)+'</strong></article></div>'+table+'<div class="ui-card-foot"><span class="ui-card-sub">Page '+h.page+' sur '+Math.max(1,h.pages)+' · '+h.total+' résultat(s)</span><div class="ui-actions"><button type="button" class="ui-btn ui-btn--ghost" data-act="attendance-history-page" data-page="'+Math.max(1,h.page-1)+'" '+(h.page<=1?'disabled':'')+'>Précédent</button><button type="button" class="ui-btn ui-btn--ghost" data-act="attendance-history-page" data-page="'+Math.min(h.pages,h.page+1)+'" '+(h.page>=h.pages?'disabled':'')+'>Suivant</button></div></div>';
+}
 function vAttendance() {
   const f=S.ui.attendance;
   const classes=activeClasses();
@@ -187,13 +194,7 @@ function vAttendance() {
         <label class="ui-field"><span class="ui-label">Élève</span><input class="ui-input" name="search" maxlength="120" placeholder="Nom ou prénom" value="${esc(f.history.search)}"></label>
         <label class="ui-field"><span class="ui-label">Statut</span><select class="ui-input" name="status"><option value="">Tous les statuts</option><option value="ABSENT" ${f.history.status==='ABSENT'?'selected':''}>Absent</option><option value="LATE" ${f.history.status==='LATE'?'selected':''}>En retard</option><option value="EXCUSED" ${f.history.status==='EXCUSED'?'selected':''}>Justifié</option><option value="PRESENT" ${f.history.status==='PRESENT'?'selected':''}>Présent</option></select></label>
       </form>
-      ${f.history.data?(() => {
-        const h=f.history.data, rows=h.items||[], names={PRESENT:'Présent',ABSENT:'Absent',LATE:'En retard',EXCUSED:'Justifié'};
-        const tones={PRESENT:'green',ABSENT:'red',LATE:'orange',EXCUSED:'blue'};
-        return `<div class="ui-kpis"><article class="ui-kpi"><span>Enregistrements</span><strong>${h.total}</strong></article><article class="ui-kpi"><span>Absences</span><strong>${h.summary?.ABSENT||0}</strong></article><article class="ui-kpi"><span>Retards</span><strong>${h.summary?.LATE||0}</strong></article><article class="ui-kpi"><span>Justifiés</span><strong>${h.summary?.EXCUSED||0}</strong></article></div>
-        ${rows.length?`<div class="ui-table-card"><table class="ui-table"><thead><tr><th>Date</th><th>Élève</th><th>Classe</th><th>Statut</th><th>Motif / observation</th><th>Enregistré par</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${esc(fmtDate(x.attendance_date))}</td><td><strong>${esc(x.first_name)} ${esc(x.last_name)}</strong></td><td>${esc(x.class_name)}</td><td>${badge(names[x.status]||x.status,tones[x.status]||'neutral')}</td><td>${esc(x.reason||'—')}</td><td>${esc(x.recorded_by||'—')}</td></tr>`).join('')}</tbody></table></div>`:'<div class="ui-empty"><h3>Aucun résultat</h3><p>Aucun appel ne correspond à ces critères.</p></div>'}
-        <div class="ui-card-foot"><span class="ui-card-sub">Page ${h.page} sur ${Math.max(1,h.pages)} · ${h.total} résultat(s)</span><div class="ui-actions"><button type="button" class="ui-btn ui-btn--ghost" data-act="attendance-history-page" data-page="${Math.max(1,h.page-1)}" ${h.page<=1?'disabled':''}>Précédent</button><button type="button" class="ui-btn ui-btn--ghost" data-act="attendance-history-page" data-page="${Math.min(h.pages,h.page+1)}" ${h.page>=h.pages?'disabled':''}>Suivant</button></div></div>`;
-      })():'<div class="ui-empty"><span class="ui-empty-icon">${icon('history')}</span><h3>Historique non chargé</h3><p>Choisis tes critères puis clique sur Rechercher.</p></div>'}
+      ${renderAttendanceHistory(f.history.data)}
     </section>`;
 }
 async function loadAttendance() {
