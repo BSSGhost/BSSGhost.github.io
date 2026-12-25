@@ -114,6 +114,7 @@
     exportPdf: $('prof-export-pdf'),
     exportCsv: $('prof-export-csv'),
     saveBtn: $('prof-save-btn'),
+    submitGradesBtn: $('prof-submit-grades-btn'),
 
     editBanner: $('prof-edit-banner'),
     editTitle: $('prof-edit-title'),
@@ -458,6 +459,38 @@
       localStorage.setItem(PROF_STORE_KEY, JSON.stringify(store));
     } catch {}
     queueWorkspaceSync();
+  }
+
+  async function submitActiveGrades() {
+    if (!activeClass || !activeSubject || !activeSem) {
+      setSyncStatus('Ouvrez une matière et un semestre avant de soumettre les notes.', true);
+      return;
+    }
+    const button = els.submitGradesBtn;
+    if (button) { button.disabled = true; button.textContent = 'Soumission…'; }
+    try {
+      if (workspaceSyncTimer) { window.clearTimeout(workspaceSyncTimer); workspaceSyncTimer = null; }
+      await workspaceSyncQueue;
+      await profApi('/api/teacher/workspace', { method: 'PUT', body: JSON.stringify({ store: JSON.parse(JSON.stringify(store || {})) }) });
+      const assignments = await profApi('/api/teacher/classes');
+      const assignment = (assignments.classes || []).find((item) =>
+        String(item.class_name) === String(activeClass) &&
+        String(item.subject_name) === String(activeSubject) &&
+        String(item.term_name) === String(activeSem)
+      );
+      if (!assignment) throw new Error('Cette matière ne vous est pas attribuée pour ce semestre.');
+      const result = await profApi('/api/teacher/grade-submissions', {
+        method: 'POST',
+        body: JSON.stringify({ class_id: assignment.class_id, class_subject_id: assignment.class_subject_id, term_id: assignment.term_id })
+      });
+      setSyncStatus(`Notes soumises à l’administration : ${result.completed}/${result.enrolled} élèves.`);
+      if (typeof showInfoDialog === 'function') showInfoDialog('Vos notes ont été transmises à l’administration pour validation.');
+    } catch (error) {
+      setSyncStatus(error.message || 'La soumission des notes a échoué.', true);
+      if (typeof showInfoDialog === 'function') showInfoDialog(error.message || 'La soumission des notes a échoué.');
+    } finally {
+      if (button) { button.disabled = false; button.textContent = 'Soumettre à l’administration'; }
+    }
   }
 
   /* Migration des anciennes clés plates (lynaqe_prof_rows_*) vers le
@@ -4996,6 +5029,7 @@
   if (els.saveBtn) {
     els.saveBtn.addEventListener('click', commitSubject);
   }
+  if (els.submitGradesBtn) els.submitGradesBtn.addEventListener('click', submitActiveGrades);
 
   /* OCR / i18n : hooks */
 
