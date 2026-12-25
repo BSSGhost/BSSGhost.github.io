@@ -254,6 +254,29 @@ async function extractPdfTextClient(file) {
   return lines;
 }
 
+
+function parsePdfRows(lines) {
+  const clean = (lines || []).map((line) => String(line || '').trim()).filter(Boolean);
+  if (!clean.length) return [];
+  const delimited = parseDelimitedCSV(clean.join('\n'));
+  if (delimited.some((row) => row.length > 1)) return delimited;
+  const header = normalizeHeader(clean[0]);
+  const hasHeader = header.includes('prenom') && header.includes('nom');
+  const nameOrder = hasHeader && header.indexOf('nom') < header.indexOf('prenom')
+    ? ['Nom', 'Prénom'] : ['Prénom', 'Nom'];
+  const source = hasHeader ? clean.slice(1) : clean;
+  const result = [nameOrder];
+  source.forEach((line) => {
+    const parts = line.split(/\t|;|,|\s{2,}/).map((part) => part.trim()).filter(Boolean);
+    const words = parts.length > 1 ? [parts[0], parts.slice(1).join(' ')] : (() => {
+      const tokens = line.split(/\s+/).filter(Boolean);
+      return [tokens.shift() || '', tokens.join(' ')];
+    })();
+    if (words[0] && words[1]) result.push(words);
+  });
+  return result;
+}
+
 /* ============================== Normalisation de genre (professeur) ============================== */
 
 // Convertit une valeur libre (F, Fille, Féminin, M, Garçon, Mme…) en
@@ -687,7 +710,7 @@ export function StudentsImportWizard(options = {}) {
           window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
         }
         const lines = await extractPdfTextClient(file);
-        rows = parseDelimitedCSV(lines.join('\n'));
+        rows = parsePdfRows(lines);
       } else if (name.endsWith('.docx')) {
         rows = await parseDocxFileClient(file);
       } else if (name.endsWith('.doc')) {
