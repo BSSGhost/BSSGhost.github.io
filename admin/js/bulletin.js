@@ -208,19 +208,19 @@ function drawStudentPdf(doc, data, student, rank, schoolYear, logoData) {
   } else {
     y += 12;
   }
+  const observationLines = doc.splitTextToSize(String(student.observation || 'Aucune observation renseignée par le conseil de classe.'), 166).slice(0, 5);
+  const observationHeight = Math.max(31, 17 + observationLines.length * 4.2);
   doc.setFillColor(247, 248, 250);
-  doc.roundedRect(14, y, 182, 31, 2.5, 2.5, 'F');
+  doc.roundedRect(14, y, 182, observationHeight, 2.5, 2.5, 'F');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7);
   doc.setTextColor(69, 84, 98);
-  doc.text('APPRÉCIATION ET OBSERVATIONS', 20, y + 8);
-  doc.setDrawColor(210, 218, 225);
-  doc.line(20, y + 19, 190, y + 19);
+  doc.text('OBSERVATION LORS DU CONSEIL DE CLASSE', 20, y + 8);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.5);
-  doc.setTextColor(126, 137, 147);
-  doc.text('Observations du conseil de classe', 20, y + 15);
-  y += 42;
+  doc.setFontSize(7);
+  doc.setTextColor(65, 79, 92);
+  doc.text(observationLines, 20, y + 16);
+  y += observationHeight + 11;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7);
   doc.setTextColor(68, 83, 97);
@@ -318,7 +318,7 @@ export async function showAdminBulletin({ student, classId, termId, api }) {
             <span class="bltn-appreciation-chip">${escapeHtml(mention.label)}</span>
           </div>
         </section>
-        <div class="bltn-table-wrap" tabindex="0" role="region" aria-label="Notes du bulletin">
+        <section class="bltn-observation-preview"><strong>Observation lors du conseil de classe</strong><p>${escapeHtml(selected.observation || "Aucune observation renseignée pour le moment.")}</p></section><div class="bltn-table-wrap" tabindex="0" role="region" aria-label="Notes du bulletin">
           <table class="bltn-table">
             <thead><tr><th class="bltn-col-subject">Matière</th><th class="bltn-col-num">Coefficient</th><th class="bltn-col-num">Moyenne</th></tr></thead>
             <tbody>${selected.subjects.map((subject) => `<tr><th scope="row">${escapeHtml(subject.name)}</th><td class="bltn-col-num">${escapeHtml(subject.coefficient)}</td><td class="bltn-col-num">${subject.average === null ? '—' : formatNumber(subject.average)}</td></tr>`).join('')}</tbody>
