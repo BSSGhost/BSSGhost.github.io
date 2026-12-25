@@ -751,33 +751,17 @@ export function StudentsImportWizard(options = {}) {
     busy = true; submit.disabled = true; fileInput.disabled = true; classSelect.disabled = true;
     try {
       status.textContent = 'Préparation de la liste et vérification des doublons…';
-      const duplicateDecisions = new Map();
-      const exactDuplicateRows = new Set();
-
-      const importRows = [rows[0].slice()];
+      const importRows = [['Prénom', 'Nom', 'Genre']];
       [...selectedRows].sort((a, b) => a - b).forEach((sourceIndex) => {
-        const source = rows[sourceIndex];
-        const row = source.slice();
-        const genderColumn = fieldIndex('gender');
-        if (genderColumn !== undefined && genreOverrides.has(sourceIndex)) row[Number(genderColumn)] = genreOverrides.get(sourceIndex);
-        importRows.push(row);
+        const row = rows[sourceIndex];
+        const gender = genreOverrides.has(sourceIndex) ? genreOverrides.get(sourceIndex) : normalizeGenre(getCell(row, 'gender'));
+        importRows.push([getCell(row, 'firstName'), getCell(row, 'lastName'), gender]);
       });
       if (importRows.length < 2) {
-        status.textContent = `Aucun nouvel élève à importer. ${exactDuplicateRows.size} doublon(s) exact(s) ignoré(s).`;
+        status.textContent = 'Aucun élève valide à importer.';
         return;
       }
-
-      const backendMapping = {};
-      Object.entries(mapping).forEach(([columnIndex, fieldName]) => { backendMapping[String(columnIndex)] = fieldName; });
-      if (fieldIndex('gender') === undefined && genreOverrides.size) {
-        const genderColumnIndex = importRows[0].length;
-        importRows[0].push('Genre');
-        importRows.slice(1).forEach((row, index) => {
-          const originalSourceIndex = [...selectedRows].sort((a, b) => a - b).filter((sourceIndex) => duplicateDecisions.get(sourceIndex) !== 'skip')[index];
-          row[genderColumnIndex] = genreOverrides.get(originalSourceIndex) || '';
-        });
-        backendMapping[String(genderColumnIndex)] = 'gender';
-      }
+      const backendMapping = { '0': 'firstName', '1': 'lastName', '2': 'gender' };
       status.textContent = `Importation de ${importRows.length - 1} élève(s)…`;
       const response = await fetch('/api/admin/students/import', {
         method: 'POST', credentials: 'same-origin',
