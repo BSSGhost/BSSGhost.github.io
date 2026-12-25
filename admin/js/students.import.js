@@ -148,6 +148,86 @@ async function parseXlsxFileClient(file) {
   return rows;
 }
 
+
+async function loadExternalScript(url, globalName) {
+  if (window[globalName]) return window[globalName];
+  await new Promise((resolve, reject) => {
+    const existing = [...document.scripts].find((script) => script.src === url);
+    if (existing) {
+      existing.addEventListener('load', resolve, { once: true });
+      existing.addEventListener('error', () => reject(new Error('Impossible de charger le lecteur de fichier.')), { once: true });
+      if (window[globalName]) resolve();
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = url; script.async = true;
+    script.onload = resolve;
+    script.onerror = () => reject(new Error('Impossible de charger le lecteur de fichier. Vérifie ta connexion Internet.'));
+    document.head.appendChild(script);
+  });
+  if (!window[globalName]) throw new Error('Le lecteur de fichier est indisponible.');
+  return window[globalName];
+}
+
+async function parseDocxFileClient(file) {
+  if (typeof DecompressionStream === 'undefined') throw new Error('La lecture Word n’est pas prise en charge par ce navigateur.');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65558); i -= 1) {
+    if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('Document Word invalide ou endommagé.');
+  const count = view.getUint16(eocd + 10, true);
+  let cursor = view.getUint32(eocd + 16, true);
+  const entries = new Map();
+  for (let i = 0; i < count; i += 1) {
+    if (view.getUint32(cursor, true) !== 0x02014b50) break;
+    const method = view.getUint16(cursor + 10, true);
+    const size = view.getUint32(cursor + 20, true);
+    const nameLength = view.getUint16(cursor + 28, true);
+    const extraLength = view.getUint16(cursor + 30, true);
+    const commentLength = view.getUint16(cursor + 32, true);
+    const localOffset = view.getUint32(cursor + 42, true);
+    const name = new TextDecoder().decode(bytes.slice(cursor + 46, cursor + 46 + nameLength));
+    entries.set(name, { method, size, localOffset });
+    cursor += 46 + nameLength + extraLength + commentLength;
+  }
+  const entry = entries.get('word/document.xml');
+  if (!entry) throw new Error('Le contenu du document Word est introuvable.');
+  const offset = entry.localOffset;
+  const nameLength = view.getUint16(offset + 26, true);
+  const extraLength = view.getUint16(offset + 28, true);
+  const start = offset + 30 + nameLength + extraLength;
+  let xmlBytes = bytes.slice(start, start + entry.size);
+  if (entry.method === 8) {
+    const stream = new Blob([xmlBytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    xmlBytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  } else if (entry.method !== 0) throw new Error('Compression Word non prise en charge.');
+  const xml = new DOMParser().parseFromString(new TextDecoder('utf-8').decode(xmlBytes), 'application/xml');
+  if (xml.querySelector('parsererror')) throw new Error('Impossible de lire le document Word.');
+  const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const textOf = (node) => [...node.getElementsByTagNameNS(ns, 't')].map((part) => part.textContent || '').join('').trim();
+  const tableRows = [...xml.getElementsByTagNameNS(ns, 'tr')].map((tr) =>
+    [...tr.getElementsByTagNameNS(ns, 'tc')].map(textOf)
+  ).filter((row) => row.some(Boolean));
+  if (tableRows.length) {
+    const first = tableRows[0].map(normalizeHeader).join(' ');
+    const hasHeader = /prenom|nom|eleve/.test(first);
+    return hasHeader ? tableRows : [['Prénom', 'Nom'], ...tableRows.map((row) => [row[0] || '', row.slice(1).filter(Boolean).join(' ')])];
+  }
+  const paragraphs = [...xml.getElementsByTagNameNS(ns, 'p')].map(textOf).filter(Boolean);
+  if (!paragraphs.length) throw new Error('Aucun nom d’élève détecté dans le document Word.');
+  const header = paragraphs[0];
+  if (/prenom/i.test(header) && /nom/i.test(header)) return parseDelimitedCSV(paragraphs.join('\n'));
+  return [['Prénom', 'Nom'], ...paragraphs.map((line) => {
+    const parts = line.split(/\t|;|,|\s{2,}/).map((part) => part.trim()).filter(Boolean);
+    if (parts.length >= 2) return [parts[0], parts.slice(1).join(' ')];
+    const words = line.split(/\s+/).filter(Boolean);
+    return [words.shift() || '', words.join(' ')];
+  }).filter((row) => row[0] && row[1])];
+}
+
 async function extractPdfTextClient(file) {
   const pdfjs = window.pdfjsLib;
   if (!pdfjs?.getDocument) throw new Error('Le lecteur PDF est indisponible. Recharge la page puis réessaie.');
