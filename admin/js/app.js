@@ -428,8 +428,8 @@ function lClasses() {
 }
 function classNew() {
   const years = (D.years || []).filter((y) => y.is_active);
-  formModal({ title: 'Créer une classe', submitLabel: 'Créer la classe', fields: `${field('Nom de la classe', input('name', { required: true, maxlength: 80, placeholder: 'Ex. Terminale S2' }))}${field('Niveau', input('level', { maxlength: 40, placeholder: 'Ex. Terminale' }))}${field('Année scolaire', select('school_year_id', years.map((y) => ({ value: y.id, label: y.label })), cur()?.id, 'required'))}`,
-    onSubmit: async (fd, m) => { await api('/api/admin/classes', { method: 'POST', body: JSON.stringify({ name: fd.get('name'), level: fd.get('level'), school_year_id: fd.get('school_year_id') }) }); m.close(); await mutate(async () => {}, 'Classe créée.'); } });
+  formModal({ title: 'Créer une classe', submitLabel: 'Créer la classe', fields: `${field('Nom de la classe', input('name', { required: true, maxlength: 80, placeholder: 'Ex. Terminale S2' }))}${field('Niveau', input('level', { maxlength: 40, placeholder: 'Ex. Terminale' }))}${field('Année scolaire', select('school_year_id', years.map((y) => ({ value: y.id, label: y.label })), cur()?.id, 'required'))}${field('Professeur principal', select('principal_teacher_id', [{ value: '', label: 'À désigner plus tard' }, ...(D.teachers || []).filter((t) => t.is_active).map((t) => ({ value: t.id, label: t.full_name }))], '', ''))}`,
+    onSubmit: async (fd, m) => { await api('/api/admin/classes', { method: 'POST', body: JSON.stringify({ name: fd.get('name'), level: fd.get('level'), school_year_id: fd.get('school_year_id'), principal_teacher_id: fd.get('principal_teacher_id') || null }) }); m.close(); await mutate(async () => {}, 'Classe créée.'); } });
 }
 function classEdit(id) {
   const c = (D.classes || []).find((x) => String(x.id) === String(id)); if (!c) return;
