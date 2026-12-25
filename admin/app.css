@@ -430,3 +430,67 @@ button.ui-alert:hover { filter: brightness(.97); transform: translateX(2px); }
 @media (max-width: 560px) {
   .student-import-wizard .mapping-table .tr { grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--border, #e2e8f0); }
 }
+
+
+/* ---------- Actions administratives : boutons premium ---------- */
+.ui-view .admin-action,
+.ui-view .prof-row-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid #E1E8F2;
+  border-radius: 11px;
+  background: #FFFFFF;
+  color: #29415F;
+  font: inherit;
+  font-size: .76rem;
+  font-weight: 750;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 5px rgba(20, 36, 59, .045);
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease, background .18s ease, color .18s ease;
+}
+.ui-view .admin-action .ui-i,
+.ui-view .prof-row-action .ui-i { width: 15px; height: 15px; flex: none; }
+.ui-view .admin-action:hover,
+.ui-view .prof-row-action:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 7px 16px rgba(20, 36, 59, .10);
+}
+.ui-view .admin-action:active,
+.ui-view .prof-row-action:active { transform: translateY(0) scale(.98); }
+.ui-view .admin-action--view { color: #2456A6; background: linear-gradient(135deg, #F2F6FF, #FFFFFF); border-color: #D8E5FA; }
+.ui-view .admin-action--view:hover { background: #E8F0FF; border-color: #AFC7EF; }
+.ui-view .admin-action--edit { color: #087F75; background: linear-gradient(135deg, #ECFAF7, #FFFFFF); border-color: #CDEDE6; }
+.ui-view .admin-action--edit:hover { background: #DFF6F0; border-color: #9DDCCF; }
+.ui-view .admin-action--deactivate,
+.ui-view .admin-action--delete,
+.ui-view .prof-row-action.prof-danger-text {
+  color: #B53C4A !important;
+  background: linear-gradient(135deg, #FFF3F3, #FFFFFF);
+  border-color: #F3D7DA;
+}
+.ui-view .admin-action--deactivate:hover,
+.ui-view .admin-action--delete:hover,
+.ui-view .prof-row-action.prof-danger-text:hover {
+  background: #FDE8EA;
+  border-color: #E9B8BF;
+}
+.admin-student-actions { display: flex; align-items: center; justify-content: flex-end; gap: 7px; flex-wrap: wrap; }
+.admin-student-actions .prof-row-action { min-height: 38px; padding: 8px 11px; }
+@media (max-width: 900px) {
+  .admin-student-actions { justify-content: flex-start; }
+}
+@media (max-width: 720px) {
+  .ui-view .admin-action,
+  .ui-view .prof-row-action { min-height: 36px; padding: 7px 9px; font-size: .72rem; }
+  .admin-student-actions { gap: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-view .admin-action,
+  .ui-view .prof-row-action { transition: none; }
+}
