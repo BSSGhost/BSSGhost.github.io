@@ -214,7 +214,7 @@ async function parseDocxFileClient(file) {
   if (tableRows.length) {
     const first = tableRows[0].map(normalizeHeader).join(' ');
     const hasHeader = /prenom|nom|eleve/.test(first);
-    return hasHeader ? tableRows : [['Prénom', 'Nom'], ...tableRows.map((row) => [row[0] || '', row.slice(1).filter(Boolean).join(' ')])];
+    return hasHeader ? tableRows : [['Prénom', 'Nom', ...tableRows[0].slice(2).map((_, index) => index === 0 ? 'Genre' : `Colonne ${index + 3}`)], ...tableRows];
   }
   const paragraphs = [...xml.getElementsByTagNameNS(ns, 'p')].map(textOf).filter(Boolean);
   if (!paragraphs.length) throw new Error('Aucun nom d’élève détecté dans le document Word.');
@@ -718,6 +718,13 @@ export function StudentsImportWizard(options = {}) {
         throw new Error('Les anciens fichiers Word .doc ne sont pas pris en charge. Enregistre le document au format .docx.');
       } else throw new Error('Format de fichier non pris en charge.');
       rows = rows.map((row) => Array.isArray(row) ? row.map((cell) => String(cell ?? '').trim()) : []);
+      if (rows.length && rows[0].length >= 2) {
+        const detected = autoMapColumns(rows[0], KNOWN_FIELDS);
+        if (!Object.values(detected).includes('firstName') && !Object.values(detected).includes('lastName')) {
+          const headers = ['Prénom', 'Nom', ...rows[0].slice(2).map((_, index) => index === 0 ? 'Genre' : `Colonne ${index + 3}`)];
+          rows = [headers, ...rows];
+        }
+      }
       if (rows.length < 2) throw new Error('Le fichier ne contient aucune ligne élève exploitable.');
       if (rows.length > MAX_ROWS + 1) throw new Error(`Le fichier dépasse la limite de ${MAX_ROWS} lignes.`);
       mapping = autoMapColumns(rows[0], KNOWN_FIELDS);
