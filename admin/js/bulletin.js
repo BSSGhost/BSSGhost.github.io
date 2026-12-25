@@ -34,63 +34,76 @@ async function getLynaqeLogoDataUrl() {
 }
 
 function drawPdfHeader(doc, data, student, schoolYear, logoData, continuation = false) {
-  const pageWidth = 210;
-  doc.setFillColor(18, 35, 58);
-  doc.rect(0, 0, pageWidth, 43, 'F');
-  doc.setFillColor(25, 130, 119);
-  doc.rect(0, 43, pageWidth, 3, 'F');
-  doc.addImage(logoData, 'PNG', 13, 10, 20, 20);
+  doc.setFillColor(13, 31, 51);
+  doc.rect(0, 0, 210, 48, 'F');
+  doc.setFillColor(17, 111, 105);
+  doc.rect(0, 45, 210, 3, 'F');
+  doc.setFillColor(221, 177, 91);
+  doc.circle(23, 22, 12, 'F');
+  doc.addImage(logoData, 'PNG', 13.5, 12.5, 19, 19);
   doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
-  doc.text('LYNAQE DE SÉDHIOU', 39, 17);
-  doc.setFontSize(8);
+  doc.text('LYNAQE DE SÉDHIOU', 40, 18);
   doc.setFont('helvetica', 'normal');
-  doc.text('SUNU MOYENNE  |  GESTION SCOLAIRE', 39, 24);
+  doc.setTextColor(197, 213, 224);
+  doc.setFontSize(7.5);
+  doc.text('SUNU MOYENNE  |  ESPACE SCOLAIRE', 40, 25);
+  doc.setDrawColor(255, 255, 255);
+  doc.line(40, 31, 91, 31);
+  doc.setTextColor(231, 193, 119);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15);
-  doc.text(continuation ? 'BULLETIN SCOLAIRE - SUITE' : 'BULLETIN SCOLAIRE', 192, 19, { align: 'right' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.text(String(data.term || ''), 192, 27, { align: 'right' });
-
-  if (continuation) return 58;
-  doc.setFillColor(246, 248, 251);
-  doc.setDrawColor(222, 230, 237);
-  doc.roundedRect(14, 55, 182, 28, 3, 3, 'FD');
-  doc.setTextColor(99, 113, 129);
   doc.setFontSize(7);
+  doc.text('RELEVÉ DE RÉSULTATS', 40, 38);
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(14);
+  doc.text(continuation ? 'BULLETIN · SUITE' : 'BULLETIN SCOLAIRE', 196, 19, { align: 'right' });
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(205, 218, 228);
+  doc.setFontSize(8);
+  doc.text(String(data.term || '').toUpperCase(), 196, 27, { align: 'right' });
+  doc.setFontSize(7);
+  doc.text('DOCUMENT DE SUIVI PÉDAGOGIQUE', 196, 35, { align: 'right' });
+
+  if (continuation) return 59;
+  doc.setFillColor(246, 248, 250);
+  doc.roundedRect(14, 57, 182, 30, 3, 3, 'F');
+  doc.setFillColor(17, 111, 105);
+  doc.roundedRect(14, 57, 2.5, 30, 1, 1, 'F');
   doc.setFont('helvetica', 'bold');
-  doc.text('ÉLÈVE', 20, 64);
-  doc.text('MATRICULE', 20, 75);
-  doc.text('CLASSE', 112, 64);
-  doc.text('ANNÉE SCOLAIRE', 112, 75);
-  doc.setTextColor(24, 42, 65);
+  doc.setFontSize(6.5);
+  doc.setTextColor(105, 119, 132);
+  doc.text('NOM ET PRÉNOM', 22, 66);
+  doc.text('MATRICULE', 22, 79);
+  doc.text('CLASSE', 113, 66);
+  doc.text('ANNÉE SCOLAIRE', 113, 79);
+  doc.setTextColor(23, 43, 63);
   doc.setFontSize(10);
-  doc.text(doc.splitTextToSize(`${student.first_name || ''} ${student.last_name || ''}`.trim(), 82)[0], 43, 64);
+  doc.text(doc.splitTextToSize((student.first_name || '') + ' ' + (student.last_name || ''), 82)[0], 22, 73);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
-  doc.text(String(student.matricule || '—'), 43, 75);
+  doc.text(String(student.matricule || 'Non renseigné'), 22, 83);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
-  doc.text(String(data.class || ''), 145, 64);
+  doc.text(doc.splitTextToSize(String(data.class || ''), 75)[0], 113, 73);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
-  doc.text(String(schoolYear || '—'), 145, 75);
-  return 96;
+  doc.text(String(schoolYear || '—'), 113, 83);
+  return 98;
 }
 
 function drawTableHeading(doc, y) {
-  doc.setFillColor(29, 76, 91);
-  doc.roundedRect(14, y, 182, 9, 1.5, 1.5, 'F');
+  doc.setFillColor(20, 57, 72);
+  doc.roundedRect(14, y, 182, 10, 1.8, 1.8, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7);
-  doc.text('MATIÈRE', 18, y + 5.8);
-  doc.text('COEF.', 119, y + 5.8, { align: 'center' });
-  doc.text('DEV. 1', 139, y + 5.8, { align: 'center' });
-  doc.text('DEV. 2', 157, y + 5.8, { align: 'center' });
-  doc.text('COMPO.', 175, y + 5.8, { align: 'center' });
-  doc.text('MOY.', 192, y + 5.8, { align: 'right' });
+  doc.setFontSize(6.7);
+  doc.text('DISCIPLINES', 19, y + 6.4);
+  doc.text('COEF.', 119, y + 6.4, { align: 'center' });
+  doc.text('DEV. 1', 139, y + 6.4, { align: 'center' });
+  doc.text('DEV. 2', 157, y + 6.4, { align: 'center' });
+  doc.text('COMPO.', 175, y + 6.4, { align: 'center' });
+  doc.text('MOY. /20', 192, y + 6.4, { align: 'right' });
 }
 
 function drawStudentPdf(doc, data, student, rank, schoolYear, logoData) {
@@ -98,87 +111,138 @@ function drawStudentPdf(doc, data, student, rank, schoolYear, logoData) {
   const average = student.general_average === null || student.general_average === undefined ? null : Number(student.general_average);
   const mention = mentionForAverage(average);
 
-  doc.setFillColor(237, 246, 245);
-  doc.setDrawColor(204, 226, 222);
-  doc.roundedRect(14, y, 182, 31, 3, 3, 'FD');
-  doc.setTextColor(76, 99, 105);
+  doc.setFillColor(235, 245, 243);
+  doc.roundedRect(14, y, 182, 34, 3, 3, 'F');
+  doc.setFillColor(17, 111, 105);
+  doc.roundedRect(14, y, 2.5, 34, 1, 1, 'F');
+  doc.setDrawColor(205, 224, 220);
+  doc.line(91, y + 6, 91, y + 28);
+  doc.line(139, y + 6, 139, y + 28);
   doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.5);
+  doc.setTextColor(76, 105, 104);
+  doc.text('MOYENNE GÉNÉRALE', 21, y + 9);
+  doc.setTextColor(15, 78, 76);
+  doc.setFontSize(22);
+  doc.text(average === null ? '—' : formatNumber(average), 21, y + 27);
   doc.setFontSize(7);
-  doc.text('MOYENNE GÉNÉRALE', 21, y + 8);
-  doc.setTextColor(19, 77, 79);
-  doc.setFontSize(23);
-  doc.text(average === null ? '—' : formatNumber(average), 21, y + 23);
-  doc.setFontSize(8);
-  doc.setTextColor(76, 99, 105);
-  doc.text('/ 20', average === null ? 21 : 53, y + 23);
-  doc.setFontSize(7);
-  doc.text('RANG DANS LA CLASSE', 104, y + 8);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(19, 77, 79);
+  doc.setTextColor(76, 105, 104);
+  doc.text('/ 20', average === null ? 21 : 57, y + 27);
+  doc.setFontSize(6.5);
+  doc.setTextColor(76, 105, 104);
+  doc.text('RANG', 101, y + 9);
   doc.setFontSize(16);
-  doc.text(rank ? `${rank}${rank === 1 ? 'er' : 'e'}` : '—', 104, y + 22);
-  doc.setFontSize(7);
-  doc.setTextColor(76, 99, 105);
-  doc.text('APPRÉCIATION', 148, y + 8);
+  doc.setTextColor(15, 78, 76);
+  doc.text(rank ? String(rank) + (rank === 1 ? 'er' : 'e') : '—', 101, y + 26);
+  doc.setFontSize(6.5);
+  doc.setTextColor(76, 105, 104);
+  doc.text('APPRÉCIATION', 148, y + 9);
+  doc.setFillColor(218, 238, 231);
+  doc.roundedRect(147, y + 14, 42, 12, 2, 2, 'F');
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(19, 77, 79);
-  doc.setFontSize(9);
-  doc.text(doc.splitTextToSize(mention.label, 43)[0], 148, y + 21);
+  doc.setFontSize(7);
+  doc.setTextColor(19, 77, 72);
+  doc.text(doc.splitTextToSize(mention.label, 37)[0], 168, y + 21.5, { align: 'center' });
 
-  y += 40;
+  y += 43;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(23, 43, 63);
+  doc.text('DÉTAIL DES RÉSULTATS', 14, y);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.5);
+  doc.setTextColor(116, 129, 141);
+  doc.text('Notes et moyennes par discipline', 196, y, { align: 'right' });
+  y += 4;
   drawTableHeading(doc, y);
-  y += 9;
+  y += 10;
+
   const subjects = Array.isArray(student.subjects) ? student.subjects : [];
   for (let index = 0; index < subjects.length; index += 1) {
-    if (y > 255) {
+    if (y > 252) {
       doc.addPage();
       y = drawPdfHeader(doc, data, student, schoolYear, logoData, true);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(23, 43, 63);
+      doc.text('DÉTAIL DES RÉSULTATS · SUITE', 14, y);
+      y += 5;
       drawTableHeading(doc, y);
-      y += 9;
+      y += 10;
     }
     const subject = subjects[index];
+    const rowHeight = 9;
     if (index % 2 === 0) {
-      doc.setFillColor(246, 248, 251);
-      doc.rect(14, y, 182, 8, 'F');
+      doc.setFillColor(246, 249, 250);
+      doc.roundedRect(14, y, 182, rowHeight, 1, 1, 'F');
     }
-    doc.setDrawColor(229, 234, 239);
-    doc.line(14, y + 8, 196, y + 8);
-    doc.setTextColor(35, 48, 65);
+    doc.setDrawColor(228, 234, 238);
+    doc.setLineWidth(.15);
+    doc.line(14, y + rowHeight, 196, y + rowHeight);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.text(doc.splitTextToSize(String(subject.name || ''), 94)[0], 18, y + 5.3);
-    doc.text(String(subject.coefficient ?? '—'), 119, y + 5.3, { align: 'center' });
-    doc.text(formatNote(subject.devoir1), 139, y + 5.3, { align: 'center' });
-    doc.text(formatNote(subject.devoir2), 157, y + 5.3, { align: 'center' });
-    doc.text(formatNote(subject.composition), 175, y + 5.3, { align: 'center' });
+    doc.setFontSize(7.2);
+    doc.setTextColor(35, 52, 68);
+    doc.text(doc.splitTextToSize(String(subject.name || ''), 91)[0], 19, y + 5.9);
+    doc.setTextColor(89, 105, 118);
+    doc.text(String(subject.coefficient ?? '—'), 119, y + 5.9, { align: 'center' });
+    doc.text(formatNote(subject.devoir1), 139, y + 5.9, { align: 'center' });
+    doc.text(formatNote(subject.devoir2), 157, y + 5.9, { align: 'center' });
+    doc.text(formatNote(subject.composition), 175, y + 5.9, { align: 'center' });
     doc.setFont('helvetica', 'bold');
-    doc.text(subject.average === null ? '—' : formatNumber(subject.average), 192, y + 5.3, { align: 'right' });
-    y += 8;
+    const weak = subject.average !== null && Number(subject.average) < 10;
+    doc.setTextColor(weak ? 176 : 17, weak ? 65 : 82, weak ? 65 : 76);
+    doc.text(subject.average === null ? '—' : formatNumber(subject.average), 192, y + 5.9, { align: 'right' });
+    y += rowHeight;
   }
   if (subjects.length === 0) {
     doc.setTextColor(105, 116, 128);
     doc.setFont('helvetica', 'italic');
-    doc.setFontSize(9);
-    doc.text('Aucune matière affectée à cette classe pour cette période.', 18, y + 9);
+    doc.setFontSize(8);
+    doc.text('Aucune matière affectée à cette classe pour cette période.', 19, y + 8);
     y += 18;
   }
 
-  if (y > 250) { doc.addPage(); y = 28; }
-  y += 9;
-  doc.setDrawColor(211, 220, 228);
-  doc.line(14, y, 196, y);
-  y += 10;
-  doc.setTextColor(76, 91, 108);
+  if (y > 244) {
+    doc.addPage();
+    y = drawPdfHeader(doc, data, student, schoolYear, logoData, true) + 8;
+  } else {
+    y += 12;
+  }
+  doc.setFillColor(247, 248, 250);
+  doc.roundedRect(14, y, 182, 31, 2.5, 2.5, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7);
+  doc.setTextColor(69, 84, 98);
+  doc.text('APPRÉCIATION ET OBSERVATIONS', 20, y + 8);
+  doc.setDrawColor(210, 218, 225);
+  doc.line(20, y + 19, 190, y + 19);
   doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.5);
+  doc.setTextColor(126, 137, 147);
+  doc.text('Observations du conseil de classe', 20, y + 15);
+  y += 42;
+  doc.setFont('helvetica', 'bold');
   doc.setFontSize(7);
-  doc.text('Le professeur principal', 28, y);
-  doc.text('Le chef d’établissement', 142, y);
+  doc.setTextColor(68, 83, 97);
+  doc.text('LE PROFESSEUR PRINCIPAL', 25, y);
+  doc.text('LE CHEF D’ÉTABLISSEMENT', 126, y);
   doc.setDrawColor(160, 174, 188);
-  doc.line(20, y + 22, 83, y + 22);
-  doc.line(128, y + 22, 190, y + 22);
-  doc.setTextColor(113, 125, 137);
-  doc.setFontSize(7);
-  doc.text('SUNU MOYENNE - LYNAQE de Sédhiou', 105, 284, { align: 'center' });
+  doc.line(20, y + 22, 88, y + 22);
+  doc.line(120, y + 22, 190, y + 22);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6);
+  doc.setTextColor(126, 137, 147);
+  doc.text('Signature et cachet', 20, y + 27);
+  doc.text('Signature et cachet', 120, y + 27);
+  doc.setDrawColor(17, 111, 105);
+  doc.setLineWidth(.6);
+  doc.line(14, 282, 196, 282);
+  doc.setFontSize(6.5);
+  doc.setTextColor(80, 100, 112);
+  doc.text('LYNAQE DE SÉDHIOU  ·  SUNU MOYENNE', 14, 288);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(17, 111, 105);
+  doc.text('BULLETIN SCOLAIRE', 196, 288, { align: 'right' });
 }
 
 function rankFor(results, student) {
