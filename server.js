@@ -582,7 +582,7 @@ async function teacherApi(req, res, url) {
     const [assignment] = await db.execute(`SELECT cs.id FROM class_subjects cs JOIN classes c ON c.id=cs.class_id JOIN terms t ON t.id=cs.term_id AND t.school_year_id=c.school_year_id
       WHERE cs.id=? AND cs.class_id=? AND cs.teacher_id=? AND cs.is_active=TRUE AND t.id=? AND t.is_closed=FALSE LIMIT 1`, [classSubjectId, classId, teacher.id, termId]);
     if (!assignment.length) return json(res, 403, { error: 'affectation_introuvable' });
-    const [rows] = await db.execute(`SELECT e.id AS enrollment_id, st.id AS student_id, st.matricule, st.first_name, st.last_name,
+    const [rows] = await db.execute(`SELECT e.id AS enrollment_id, st.id AS student_id, st.first_name, st.last_name,
       g.devoir1, g.devoir2, g.composition, g.updated_at
       FROM enrollments e JOIN students st ON st.id=e.student_id
       LEFT JOIN student_grades g ON g.enrollment_id=e.id AND g.class_subject_id=? AND g.term_id=?
@@ -1159,7 +1159,7 @@ async function adminApi(req, res, url) {
       UNIQUE KEY uq_bulletin_observation (student_id,class_id,term_id),
       KEY idx_bulletin_observation_term (class_id,term_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
-    const [students]=await db.execute(`SELECT e.id AS enrollment_id,st.id AS student_id,st.matricule,st.first_name,st.last_name
+    const [students]=await db.execute(`SELECT e.id AS enrollment_id,st.id AS student_id,st.first_name,st.last_name
       FROM enrollments e JOIN students st ON st.id=e.student_id WHERE e.class_id=? AND e.status='ACTIVE' AND st.is_active=TRUE ORDER BY st.last_name,st.first_name`,[classId]);
     const [assignments]=await db.execute(`SELECT cs.id AS class_subject_id,s.name AS subject_name,cs.coefficient,s.has_composition
       FROM class_subjects cs JOIN subjects s ON s.id=cs.subject_id WHERE cs.class_id=? AND cs.term_id=? AND cs.is_active=TRUE ORDER BY s.name`,[classId,termId]);
