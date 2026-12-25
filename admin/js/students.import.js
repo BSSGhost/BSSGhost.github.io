@@ -563,7 +563,7 @@ export function StudentsImportWizard(options = {}) {
   const classes = Array.isArray(options.classes) ? options.classes : [];
   const schoolYears = Array.isArray(options.schoolYears) ? options.schoolYears : [];
   const MAX_FILE_SIZE = 10 * 1024 * 1024;
-  const MAX_ROWS = 10000;
+  const MAX_ROWS = 2000;
   let rows = [];
   let mapping = {};
   let selectedRows = new Set();
@@ -575,7 +575,7 @@ export function StudentsImportWizard(options = {}) {
   target.innerHTML = `
     <div class="student-import-wizard">
       <label class="ui-field"><span class="ui-label">Fichier des élèves</span>
-        <input class="ui-input" id="student-import-file" type="file" accept=".csv,.xlsx,.xls,.pdf" />
+        <input class="ui-input" id="student-import-file" type="file" accept=".csv,.xlsx,.xls,.pdf,.docx" />
       </label>
       <div class="ui-row">
         <label class="ui-field"><span class="ui-label">Classe de destination</span>
@@ -682,13 +682,20 @@ export function StudentsImportWizard(options = {}) {
       if (name.endsWith('.csv')) rows = parseDelimitedCSV(await file.text());
       else if (name.endsWith('.xlsx')) rows = await parseXlsxFileClient(file);
       else if (name.endsWith('.xls')) {
-        if (window.XLSX?.read) {
-          const workbook = window.XLSX.read(await file.arrayBuffer(), { type: 'array' });
-          rows = window.XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { header: 1, raw: false, defval: '' });
-        } else throw new Error('Le format .xls ancien n’est pas pris en charge. Enregistre le fichier au format .xlsx ou .csv.');
+        const XLSX = await loadExternalScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js', 'XLSX');
+        const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+        rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { header: 1, raw: false, defval: '' });
       } else if (name.endsWith('.pdf')) {
+        if (!window.pdfjsLib?.getDocument) {
+          await loadExternalScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', 'pdfjsLib');
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
         const lines = await extractPdfTextClient(file);
         rows = parseDelimitedCSV(lines.join('\n'));
+      } else if (name.endsWith('.docx')) {
+        rows = await parseDocxFileClient(file);
+      } else if (name.endsWith('.doc')) {
+        throw new Error('Les anciens fichiers Word .doc ne sont pas pris en charge. Enregistre le document au format .docx.');
       } else throw new Error('Format de fichier non pris en charge.');
       rows = rows.map((row) => Array.isArray(row) ? row.map((cell) => String(cell ?? '').trim()) : []);
       if (rows.length < 2) throw new Error('Le fichier ne contient aucune ligne élève exploitable.');
@@ -748,43 +755,12 @@ export function StudentsImportWizard(options = {}) {
 
     busy = true; submit.disabled = true; fileInput.disabled = true; classSelect.disabled = true; yearSelect.disabled = true;
     try {
-      status.textContent = 'Vérification des élèves déjà présents…';
-      const existingResponse = await fetch(`/api/admin/classes/${encodeURIComponent(targetClassId)}/students`, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
-      if (!existingResponse.ok) throw new Error('Impossible de vérifier les élèves de cette classe. Réessaie avant de lancer l’importation.');
-      const existingData = await existingResponse.json();
-      const existingStudents = Array.isArray(existingData.students) ? existingData.students : [];
+      status.textContent = 'Préparation de la liste et vérification des doublons…';
       const duplicateDecisions = new Map();
       const exactDuplicateRows = new Set();
-      const potentialDuplicates = [];
-      const seenIncoming = [];
-
-      [...selectedRows].sort((a, b) => a - b).forEach((sourceIndex) => {
-        const row = rows[sourceIndex];
-        const firstName = getCell(row, 'firstName');
-        const lastName = getCell(row, 'lastName');
-        if (!firstName || !lastName) return;
-        const existing = duplicateInfo(existingStudents.map((student) => ({ nom: student.last_name || student.nom || '', prenom: student.first_name || student.prenom || '' })), lastName, firstName, 'all');
-        const incoming = duplicateInfo(seenIncoming, lastName, firstName, 'all');
-        if (existing?.strong || incoming?.strong) {
-          exactDuplicateRows.add(sourceIndex);
-          duplicateDecisions.set(sourceIndex, 'skip');
-        } else if (existing || incoming) {
-          const match = existing?.student || incoming?.student;
-          potentialDuplicates.push({ sourceIndex, label: `${lastName} ${firstName} — correspondance possible avec ${match?.nom || ''} ${match?.prenom || ''}` });
-        }
-        seenIncoming.push({ nom: lastName, prenom: firstName });
-      });
-
-      let resolution = 'none';
-      if (potentialDuplicates.length) {
-        resolution = await askDuplicateResolution(potentialDuplicates.map((item) => item.label));
-        if (resolution === 'cancel') { status.textContent = 'Importation annulée. Aucune donnée n’a été envoyée.'; return; }
-        potentialDuplicates.forEach(({ sourceIndex }) => duplicateDecisions.set(sourceIndex, resolution === 'keepBoth' ? 'keep' : 'skip'));
-      }
 
       const importRows = [rows[0].slice()];
       [...selectedRows].sort((a, b) => a - b).forEach((sourceIndex) => {
-        if (duplicateDecisions.get(sourceIndex) === 'skip') return;
         const source = rows[sourceIndex];
         const row = source.slice();
         const genderColumn = fieldIndex('gender');
@@ -825,7 +801,7 @@ export function StudentsImportWizard(options = {}) {
       const created = Number(result.created ?? 0);
       const backendDuplicates = Number(result.duplicates ?? 0);
       const errors = Number(result.errors ?? 0);
-      status.textContent = `${created} élève(s) importé(s), ${exactDuplicateRows.size + backendDuplicates} doublon(s) ignoré(s), ${errors} erreur(s).`;
+      status.textContent = `${created} élève(s) importé(s), ${backendDuplicates} doublon(s) ignoré(s), ${errors} erreur(s).`;
       if (Array.isArray(result.details) && result.details.length) {
         const details = document.createElement('ul');
         details.className = 'student-import-errors';
