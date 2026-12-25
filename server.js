@@ -982,6 +982,65 @@ async function adminApi(req, res, url) {
     await connection.execute('INSERT INTO enrollments (student_id,class_id,school_year_id) VALUES (?,?,?)',[result.insertId,classId,classes[0].school_year_id]); await connection.commit(); await audit(db,user.id,'student_created','student',req,{student_id:result.insertId,matricule:autoMatricule,class_id:classId}); return json(res,201,{ok:true,id:result.insertId}); }
     catch(error){await connection.rollback();if(error?.code==='ER_DUP_ENTRY')return json(res,409,{error:'matricule_deja_utilise'});throw error;} finally{connection.release();}
   }
+  if (req.method === 'POST' && url.pathname === '/api/admin/students/import') {
+    if (!can('students.create')) return json(res,403,{error:'droits_insuffisants'});
+    const body=await readJsonBody(req);
+    const rows=Array.isArray(body.rows)?body.rows:[];
+    const mapping=body.columnMapping && typeof body.columnMapping==='object' ? body.columnMapping : {};
+    const classId=Number(body.targetClassId);
+    const firstNameKey=Object.keys(mapping).find((key)=>mapping[key]==='firstName');
+    const lastNameKey=Object.keys(mapping).find((key)=>mapping[key]==='lastName');
+    const firstNameIndex=firstNameKey===undefined?NaN:Number(firstNameKey);
+    const lastNameIndex=lastNameKey===undefined?NaN:Number(lastNameKey);
+    const genderKey=Object.keys(mapping).find((key)=>mapping[key]==='gender');
+    const genderIndex=genderKey===undefined?null:Number(genderKey);
+    if (!Number.isSafeInteger(classId)||classId<1||rows.length<2||rows.length>2001||
+        !Number.isInteger(firstNameIndex)||firstNameIndex<0||!Number.isInteger(lastNameIndex)||lastNameIndex<0||firstNameIndex===lastNameIndex) {
+      return json(res,400,{error:'donnees_import_invalides',message:'Vérifie la classe et les colonnes Prénom et Nom. La limite est de 2 000 élèves par importation.'});
+    }
+    const connection=await db.getConnection();
+    try {
+      await connection.beginTransaction();
+      const [classes]=await connection.execute('SELECT id,school_year_id FROM classes WHERE id=? AND is_active=TRUE LIMIT 1',[classId]);
+      if(!classes.length){await connection.rollback();return json(res,400,{error:'classe_introuvable',message:'La classe choisie n’est plus disponible.'});}
+      const schoolYearId=Number(classes[0].school_year_id);
+      const [existing]=await connection.execute("SELECT st.first_name,st.last_name FROM students st JOIN enrollments e ON e.student_id=st.id WHERE e.class_id=? AND e.school_year_id=? AND e.status='ACTIVE' AND st.is_active=TRUE",[classId,schoolYearId]);
+      const normalizeName=(value)=>String(value||'').trim().toLocaleLowerCase('fr').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[’']/g,' ').replace(/\s+/g,' ').trim();
+      const seen=new Set(existing.map((student)=>normalizeName(student.first_name)+'|'+normalizeName(student.last_name)));
+      let created=0,duplicates=0,errors=0;
+      const details=[];
+      for(let index=1;index<rows.length;index++){
+        const row=Array.isArray(rows[index])?rows[index]:[];
+        const firstName=String(row[firstNameIndex]??'').trim();
+        const lastName=String(row[lastNameIndex]??'').trim();
+        if(!firstName||!lastName||firstName.length>80||lastName.length>80){
+          errors++;
+          if(details.length<30)details.push({line:index+1,message:'Prénom ou nom manquant, ou trop long.'});
+          continue;
+        }
+        const key=normalizeName(firstName)+'|'+normalizeName(lastName);
+        if(seen.has(key)){duplicates++;continue;}
+        let gender='UNSPECIFIED';
+        const rawGender=genderIndex===null?'':String(row[genderIndex]??'').trim().toLocaleLowerCase('fr');
+        if(['m','masculin','garçon','garcon','g'].includes(rawGender))gender='M';
+        else if(['f','féminin','feminin','fille'].includes(rawGender))gender='F';
+        else if(['autre','other'].includes(rawGender))gender='OTHER';
+        const matricule='ELV-'+randomBytes(12).toString('hex').toUpperCase();
+        const [student]=await connection.execute('INSERT INTO students (matricule,first_name,last_name,gender) VALUES (?,?,?,?)',[matricule,firstName,lastName,gender]);
+        await connection.execute('INSERT INTO enrollments (student_id,class_id,school_year_id) VALUES (?,?,?)',[student.insertId,classId,schoolYearId]);
+        seen.add(key);
+        created++;
+      }
+      await connection.commit();
+      await audit(db,user.id,'students_imported','class',req,{class_id:classId,created,duplicates,errors,file_name:String(body.fileName||'').slice(0,180)});
+      return json(res,200,{ok:true,created,duplicates,errors,details});
+    } catch(error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  }
   if (req.method === 'GET' && url.pathname === '/api/admin/subjects') {
     if (!can('subjects.view')) return json(res,403,{error:'droits_insuffisants'});
     const [rows]=await db.execute('SELECT id,code,name,has_composition,is_active FROM subjects ORDER BY name'); return json(res,200,{subjects:rows});
