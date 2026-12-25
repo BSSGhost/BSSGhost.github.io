@@ -4169,8 +4169,9 @@
     );
     const data = isHeader ? rows.slice(1) : rows;
 
-    let nomIdx = 0;
-    let prenomIdx = 1;
+    // Sans en-tête, l'import suit le même ordre que l'import administratif : Prénom, puis Nom.
+    let prenomIdx = 0;
+    let nomIdx = 1;
     let genreIdx = -1;
     if (isHeader) {
       header.forEach((h, i) => {
