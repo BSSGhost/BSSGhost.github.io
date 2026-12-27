@@ -1,26 +1,6 @@
--- SUNU MOYENNE — Assiduité et validation des notes (migration additive)
-CREATE TABLE IF NOT EXISTS student_attendance (
-  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  enrollment_id BIGINT UNSIGNED NOT NULL,
-  class_id BIGINT UNSIGNED NOT NULL,
-  school_year_id BIGINT UNSIGNED NOT NULL,
-  attendance_date DATE NOT NULL,
-  status ENUM('PRESENT','ABSENT','LATE','EXCUSED') NOT NULL DEFAULT 'PRESENT',
-  reason VARCHAR(500) NULL,
-  recorded_by_admin BIGINT UNSIGNED NULL,
-  recorded_by_teacher BIGINT UNSIGNED NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  UNIQUE KEY uq_attendance_enrollment_date (enrollment_id, attendance_date),
-  KEY idx_attendance_class_date (class_id, attendance_date, status),
-  KEY idx_attendance_year_date (school_year_id, attendance_date),
-  CONSTRAINT fk_attendance_enrollment FOREIGN KEY (enrollment_id) REFERENCES enrollments(id) ON DELETE RESTRICT,
-  CONSTRAINT fk_attendance_class FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE RESTRICT,
-  CONSTRAINT fk_attendance_year FOREIGN KEY (school_year_id) REFERENCES school_years(id) ON DELETE RESTRICT,
-  CONSTRAINT fk_attendance_admin FOREIGN KEY (recorded_by_admin) REFERENCES admin_users(id) ON DELETE SET NULL,
-  CONSTRAINT fk_attendance_teacher FOREIGN KEY (recorded_by_teacher) REFERENCES teachers(id) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- SUNU MOYENNE — Retrait du module d’assiduité et validation pédagogique.
+-- La table student_attendance est supprimée car le module Absences & retards est retiré.
+DROP TABLE IF EXISTS student_attendance;
 
 CREATE TABLE IF NOT EXISTS grade_submissions (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
