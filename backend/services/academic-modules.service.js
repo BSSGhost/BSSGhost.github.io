@@ -21,6 +21,7 @@ async function ensureAcademicTables(db) {
         start_time TIME NULL,
         end_time TIME NULL,
         room VARCHAR(120) NULL,
+        proctor_teacher_id BIGINT UNSIGNED NULL,
         status ENUM('PLANNED','PUBLISHED','CANCELLED') NOT NULL DEFAULT 'PLANNED',
         created_by BIGINT UNSIGNED NULL,
         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -88,13 +89,14 @@ export async function handleAdminAcademicModules(h) {
   if (p === '/api/admin/exams' && req.method === 'GET') {
     if (!(can('classes.view') || can('grades.view') || can('reports.view'))) return json(res,403,{error:'droits_insuffisants'});
     const [rows] = await db.execute(`SELECT e.id,e.title,e.description,e.class_id,e.subject_id,e.term_id,
-      DATE_FORMAT(e.exam_date,'%Y-%m-%d') AS exam_date,e.start_time,e.end_time,e.room,e.status,e.created_at,
-      c.name AS class_name,s.name AS subject_name,t.name AS term_name,y.label AS school_year
+      DATE_FORMAT(e.exam_date,'%Y-%m-%d') AS exam_date,e.start_time,e.end_time,e.room,e.proctor_teacher_id,e.status,e.created_at,
+      c.name AS class_name,s.name AS subject_name,t.name AS term_name,y.label AS school_year,te.full_name AS proctor_name
       FROM school_exams e
       LEFT JOIN classes c ON c.id=e.class_id
       LEFT JOIN subjects s ON s.id=e.subject_id
       LEFT JOIN terms t ON t.id=e.term_id
       LEFT JOIN school_years y ON y.id=t.school_year_id
+      LEFT JOIN teachers te ON te.id=e.proctor_teacher_id
       ORDER BY e.exam_date DESC,e.start_time DESC,e.id DESC LIMIT 500`);
     return json(res,200,{exams:rows});
   }
@@ -108,15 +110,17 @@ export async function handleAdminAcademicModules(h) {
     const subjectId=body.subject_id ? positiveId(body.subject_id) : null;
     const termId=body.term_id ? positiveId(body.term_id) : null;
     const room=clean(body.room,120) || null;
+    const proctorId=body.proctor_teacher_id ? positiveId(body.proctor_teacher_id) : null;
     const startTime=String(body.start_time || '') || null, endTime=String(body.end_time || '') || null;
-    if(!title || !/^\d{4}-\d{2}-\d{2}$/.test(examDate) || (body.class_id && !classId) || (body.subject_id && !subjectId) || (body.term_id && !termId)) return json(res,400,{error:'donnees_invalides'});
+    if(!title || !/^\d{4}-\d{2}-\d{2}$/.test(examDate) || (body.class_id && !classId) || (body.subject_id && !subjectId) || (body.term_id && !termId) || (body.proctor_teacher_id && !proctorId)) return json(res,400,{error:'donnees_invalides'});
     if(startTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)) return json(res,400,{error:'heure_invalide'});
     if(endTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(endTime)) return json(res,400,{error:'heure_invalide'});
     if(classId){const [valid]=await db.execute('SELECT id FROM classes WHERE id=? LIMIT 1',[classId]);if(!valid.length)return json(res,400,{error:'classe_introuvable'});}
     if(subjectId){const [valid]=await db.execute('SELECT id FROM subjects WHERE id=? LIMIT 1',[subjectId]);if(!valid.length)return json(res,400,{error:'matiere_introuvable'});}
     if(termId){const [valid]=await db.execute('SELECT id FROM terms WHERE id=? LIMIT 1',[termId]);if(!valid.length)return json(res,400,{error:'semestre_introuvable'});}
-    const [result]=await db.execute(`INSERT INTO school_exams(title,description,class_id,subject_id,term_id,exam_date,start_time,end_time,room,created_by)
-      VALUES(?,?,?,?,?,?,?,?,?,?)`,[title,description,classId,subjectId,termId,examDate,startTime,endTime,room,user.id]);
+    if(proctorId){const [valid]=await db.execute('SELECT id FROM teachers WHERE id=? AND is_active=TRUE LIMIT 1',[proctorId]);if(!valid.length)return json(res,400,{error:'surveillant_introuvable'});}
+    const [result]=await db.execute(`INSERT INTO school_exams(title,description,class_id,subject_id,term_id,exam_date,start_time,end_time,room,proctor_teacher_id,created_by)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?)`,[title,description,classId,subjectId,termId,examDate,startTime,endTime,room,proctorId,user.id]);
     await audit(db,user.id,'exam_created','school_exam',req,{exam_id:result.insertId,title});
     return json(res,201,{ok:true,id:result.insertId});
   }
@@ -206,11 +210,12 @@ export async function handleTeacherAnnouncements({req,res,db,teacher,json}) {
 export async function handlePublicExams({db,res,json}) {
   await ensureAcademicTables(db);
   const [rows]=await db.execute(`SELECT e.id,e.title,e.description,DATE_FORMAT(e.exam_date,'%Y-%m-%d') AS exam_date,
-      e.start_time,e.end_time,e.room,c.name AS class_name,s.name AS subject_name,t.name AS term_name
+      e.start_time,e.end_time,e.room,te.full_name AS proctor_name,c.name AS class_name,s.name AS subject_name,t.name AS term_name
     FROM school_exams e
     LEFT JOIN classes c ON c.id=e.class_id
     LEFT JOIN subjects s ON s.id=e.subject_id
     LEFT JOIN terms t ON t.id=e.term_id
+    LEFT JOIN teachers te ON te.id=e.proctor_teacher_id
     WHERE e.status='PUBLISHED' AND e.exam_date>=CURRENT_DATE()
     ORDER BY e.exam_date,e.start_time LIMIT 100`);
   return json(res,200,{exams:rows});
