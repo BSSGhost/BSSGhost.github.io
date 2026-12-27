@@ -507,9 +507,9 @@ function vCalendar() {
   const first=new Date(year,month,1), start=new Date(year,month,1-((first.getDay()+6)%7));
   const events=D.calendar||[], monthLabel=first.toLocaleDateString('fr-FR',{month:'long',year:'numeric'});
   const days=Array.from({length:42},(_,i)=>{const d=new Date(start);d.setDate(start.getDate()+i);return d;});
-  const eventsFor=(day)=>events.filter(e=>String(e.starts_at).slice(0,10)===calIso(day));
+  const eventsFor=(day)=>events.filter(e=>String(e.starts_at).slice(0,10)<=calIso(day)&&String(e.ends_at||e.starts_at).slice(0,10)>=calIso(day));
   const selected=state.selected || (calIso(new Date()).slice(0,7)===state.month?calIso(new Date()):state.month+'-01');
-  const shown=events.filter(e=>String(e.starts_at).slice(0,10)===selected);
+  const shown=events.filter(e=>String(e.starts_at).slice(0,10)<=selected&&String(e.ends_at||e.starts_at).slice(0,10)>=selected);
   const published=events.filter(e=>e.status==='PUBLISHED').length;
   return pageHead('Calendrier scolaire','Planifiez et partagez les dates importantes de l’établissement.',btn('Programmer un événement','calendar-new','plus'))+
     '<div class="ui-stats"><article class="ui-stat"><span class="ui-stat-label">Événements enregistrés</span><strong class="ui-stat-val">'+events.length+'</strong><span class="ui-stat-sub">Toutes les dates planifiées</span></article><article class="ui-stat"><span class="ui-stat-label">Événements publiés</span><strong class="ui-stat-val">'+published+'</strong><span class="ui-stat-sub">Visibles selon les destinataires</span></article><article class="ui-stat"><span class="ui-stat-label">À venir ce mois</span><strong class="ui-stat-val">'+events.filter(e=>String(e.starts_at).slice(0,7)===state.month&&e.status==='PUBLISHED').length+'</strong><span class="ui-stat-sub">'+esc(monthLabel)+'</span></article></div>'+
