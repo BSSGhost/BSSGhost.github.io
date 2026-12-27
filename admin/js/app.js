@@ -813,28 +813,36 @@ function vBackups() {
     `<section class="ui-card ui-danger-zone"><h2>${icon('alert-triangle')} Zone de suppression définitive</h2><p>Efface toutes les données scolaires de la base : années, classes, élèves, inscriptions, notes, professeurs, matières, emplois du temps, journaux et autres données applicatives. Les comptes administrateurs, leurs rôles, permissions et sessions seront conservés.</p><p class="ui-hint">Cette opération est irréversible. Le mot de passe de l’administrateur principal sera demandé et vérifié par le serveur.</p>${btn('Supprimer toutes les données', 'reset-school-data', 'trash-2', 'danger')}</section>`;
 }
 async function resetSchoolData() {
-  const password = window.prompt('Pour confirmer la suppression, saisis le mot de passe de ton compte administrateur principal :');
-  if (password === null) return;
-  if (!password) { toast('Le mot de passe est obligatoire.', 'error'); return; }
-  const ok = await confirmDialog({
-    title: 'Suppression définitive de toutes les données',
-    message: 'Toutes les données scolaires seront effacées. Les comptes administrateurs resteront intacts. Cette action est irréversible.',
-    confirmText: 'Tout supprimer'
+  formModal({
+    title: 'Suppression définitive des données',
+    size: 'sm',
+    submitLabel: 'Supprimer définitivement',
+    fields: `
+      <div class="ui-alert ui-alert--red" role="alert">
+        ${icon('alert-triangle')}
+        <span><strong>Attention : action irréversible.</strong><small>Toutes les données scolaires seront effacées. Les comptes administrateurs, leurs rôles et leurs permissions seront conservés.</small></span>
+      </div>
+      ${field('Mot de passe administrateur principal', input('password', { type: 'password', required: true, autocomplete: 'current-password', placeholder: 'Saisis ton mot de passe' }))}
+      ${field('Confirmation obligatoire', input('confirmation_text', { required: true, autocomplete: 'off', placeholder: 'SUPPRIMER TOUTES LES DONNÉES' }), 'Recopie exactement le texte affiché pour autoriser la suppression.')}
+    `,
+    onSubmit: async (fd, m) => {
+      const password = String(fd.get('password') || '');
+      const confirmationText = String(fd.get('confirmation_text') || '').trim();
+      if (confirmationText !== 'SUPPRIMER TOUTES LES DONNÉES') {
+        throw new Error('Le texte de confirmation ne correspond pas.');
+      }
+      await api('/api/admin/reset-school-data', {
+        method: 'POST',
+        body: JSON.stringify({ password, confirmation: 'SUPPRIMER TOUTES LES DONNÉES' })
+      });
+      m.close();
+      D.students = []; D.teachers = []; D.classes = []; D.subjects = []; D.assignments = []; D.years = []; D.terms = [];
+      S.ui.control = { yearId: '', loadedFor: '', data: null };
+      await loadAll();
+      go('accueil');
+      toast('Toutes les données scolaires ont été supprimées. Les comptes administrateurs sont conservés.');
+    }
   });
-  if (!ok) return;
-  try {
-    await api('/api/admin/reset-school-data', {
-      method: 'POST',
-      body: JSON.stringify({ password, confirmation: 'SUPPRIMER TOUTES LES DONNÉES' })
-    });
-    D.students = []; D.teachers = []; D.classes = []; D.subjects = []; D.assignments = []; D.years = []; D.terms = [];
-    S.ui.control = { yearId: '', loadedFor: '', data: null };
-    await loadAll();
-    go('accueil');
-    toast('Toutes les données scolaires ont été supprimées. Les comptes administrateurs sont conservés.');
-  } catch (error) {
-    toast(error.message || 'La suppression a échoué.', 'error');
-  }
 }
 async function downloadBackup() {
   const ok = await confirmDialog({ title: 'Télécharger la sauvegarde ?', message: 'Ce fichier contient <strong>toutes les données et les hashs de mots de passe</strong>. Conservez-le dans un emplacement sécurisé et privé.', confirmText: 'Télécharger' });
