@@ -13,11 +13,12 @@ function tab(name){document.querySelectorAll('.tab').forEach(x=>x.classList.togg
 document.querySelectorAll('.tab').forEach(x=>x.addEventListener('click',()=>tab(x.dataset.tab)));
 const fmtDate=(v)=>v?new Date(String(v).slice(0,10)+'T12:00:00').toLocaleDateString('fr-FR'):'—';
 async function loadReferences(){
-  const [c,s,t]=await Promise.all([api('/api/admin/classes'),api('/api/admin/subjects'),api('/api/admin/terms')]);
+  const [c,s,t,p]=await Promise.all([api('/api/admin/classes'),api('/api/admin/subjects'),api('/api/admin/terms'),api('/api/admin/teachers')]);
   classes=c.classes||[];subjects=s.subjects||[];terms=t.terms||[];
   $('#exam-class').innerHTML='<option value="">Toutes les classes</option>'+classes.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('');
   $('#exam-subject').innerHTML='<option value="">Toutes les matières</option>'+subjects.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('');
   $('#exam-term').innerHTML='<option value="">Non précisé</option>'+terms.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('');
+  $('#exam-proctor').innerHTML='<option value="">Non attribué</option>'+(p.teachers||[]).filter(x=>x.is_active).map(x=>'<option value="'+x.id+'">'+esc(x.full_name)+'</option>').join('');
 }
 async function loadDashboard(){
   const host=$('#dashboard-content');host.innerHTML='<div class="empty">Analyse des résultats en cours…</div>';
