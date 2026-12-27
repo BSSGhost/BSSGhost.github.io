@@ -464,10 +464,11 @@ function announcementNew() {
   formModal({title:'Publier une annonce',submitLabel:'Publier',fields:
     field('Titre',input('title',{required:true,maxlength:180,placeholder:'Ex. Réunion pédagogique'})) +
     field('Message','<textarea class="ui-input" name="body" rows="5" maxlength="8000" required placeholder="Rédigez les informations à communiquer…"></textarea>') +
-    '<div class="ui-row">' + field('Destinataires',select('audience',[{value:'TEACHERS',label:'Tous les professeurs'},{value:'ALL',label:'Tout le monde'},{value:'ADMINS',label:'Administrateurs'}],'TEACHERS')) + field('Importance',select('priority',[{value:'NORMAL',label:'Normale'},{value:'IMPORTANT',label:'Importante'},{value:'URGENT',label:'Urgente'}],'NORMAL')) + '</div>' +
+    '<div class="ui-row">' + field('Type d’annonce',select('category',[{value:'GENERAL',label:'Information générale'},{value:'COMPOSITION',label:'Composition'},{value:'MEETING',label:'Réunion'},{value:'CLASS_COUNCIL',label:'Conseil de classe'},{value:'RESULTS',label:'Résultats'}],'GENERAL')) + field('Importance',select('priority',[{value:'NORMAL',label:'Normale'},{value:'IMPORTANT',label:'Importante'},{value:'URGENT',label:'Urgente'}],'NORMAL')) + '</div>' +
+    field('Destinataires',select('audience',[{value:'TEACHERS',label:'Tous les professeurs'},{value:'ALL',label:'Tout le monde'},{value:'ADMINS',label:'Administrateurs'}],'TEACHERS')) +
     field('Date d’expiration (facultatif)',input('expires_at',{type:'date'})) +
     '<p class="ui-hint">L’annonce sera immédiatement visible dans l’espace de chaque professeur concerné.</p>',
-    onSubmit:async(fd,m)=>{await api('/api/admin/announcements',{method:'POST',body:JSON.stringify({title:fd.get('title'),body:fd.get('body'),audience:fd.get('audience'),priority:fd.get('priority'),expires_at:fd.get('expires_at')||null,is_published:true})});m.close();await mutate(async()=>{},'Annonce publiée et envoyée aux destinataires.');}});
+    onSubmit:async(fd,m)=>{await api('/api/admin/announcements',{method:'POST',body:JSON.stringify({title:fd.get('title'),body:fd.get('body'),category:fd.get('category'),audience:fd.get('audience'),priority:fd.get('priority'),expires_at:fd.get('expires_at')||null,is_published:true})});m.close();await mutate(async()=>{},'Annonce publiée et envoyée aux destinataires.');}});
 }
 async function announcementToggle(d) {
   await api('/api/admin/announcements/' + encodeURIComponent(d.id),{method:'PATCH',body:JSON.stringify({is_published:d.next==='true'})});
