@@ -46,6 +46,11 @@ async function ensureAcademicTables(db) {
         KEY idx_school_announcements_public (is_published,published_at,expires_at),
         KEY idx_school_announcements_audience (audience)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+      const [proctorColumn] = await db.execute(`SELECT COUNT(*) AS total FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='school_exams' AND COLUMN_NAME='proctor_teacher_id'`);
+      if (!Number(proctorColumn[0]?.total || 0)) {
+        await db.execute('ALTER TABLE school_exams ADD COLUMN proctor_teacher_id BIGINT UNSIGNED NULL AFTER room');
+      }
     })().catch((error) => { schemaReady = null; throw error; });
   }
   await schemaReady;
