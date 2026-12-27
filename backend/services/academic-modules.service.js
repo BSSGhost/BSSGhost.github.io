@@ -189,3 +189,29 @@ export async function handlePublicAnnouncements({db,res,json}) {
     LIMIT 50`);
   return json(res,200,{announcements:rows});
 }
+
+
+export async function handleTeacherAnnouncements({req,res,db,teacher,json}) {
+  if (req.method !== 'GET' || req.url?.split('?')[0] !== '/api/teacher/announcements') return false;
+  await ensureAcademicTables(db);
+  const [rows]=await db.execute(`SELECT id,title,body,priority,published_at,expires_at
+    FROM school_announcements
+    WHERE is_published=TRUE AND audience IN ('ALL','TEACHERS')
+      AND (expires_at IS NULL OR expires_at>=CURRENT_DATE())
+    ORDER BY CASE priority WHEN 'URGENT' THEN 0 WHEN 'IMPORTANT' THEN 1 ELSE 2 END,published_at DESC
+    LIMIT 50`);
+  return json(res,200,{announcements:rows});
+}
+
+export async function handlePublicExams({db,res,json}) {
+  await ensureAcademicTables(db);
+  const [rows]=await db.execute(`SELECT e.id,e.title,e.description,DATE_FORMAT(e.exam_date,'%Y-%m-%d') AS exam_date,
+      e.start_time,e.end_time,e.room,c.name AS class_name,s.name AS subject_name,t.name AS term_name
+    FROM school_exams e
+    LEFT JOIN classes c ON c.id=e.class_id
+    LEFT JOIN subjects s ON s.id=e.subject_id
+    LEFT JOIN terms t ON t.id=e.term_id
+    WHERE e.status='PUBLISHED' AND e.exam_date>=CURRENT_DATE()
+    ORDER BY e.exam_date,e.start_time LIMIT 100`);
+  return json(res,200,{exams:rows});
+}
