@@ -18,7 +18,6 @@ const S = { user: null, loaded: false, route: 'accueil', lastBackup: null,
     results: { cls: '', term: '', data: null, page: 1, year: '', period: 'annual', series: '', threshold: '', search: '', sort: 'desc' },
     bulletins: { classId: '', termId: '', data: null },
     logs: { q: '', actor: '', type: '', page: 1 },
-    attendance: { classId: '', date: new Date().toISOString().slice(0,10), loadedFor: '', students: [], history: { classId: '', from: new Date(Date.now()-29*86400000).toISOString().slice(0,10), to: new Date().toISOString().slice(0,10), search: '', status: '', page: 1, data: null } },
     control: { yearId: '', loadedFor: '', data: null }
   } };
 const D = {};
@@ -64,7 +63,6 @@ const ROUTES = {
   accueil: { title: 'Vue générale', icon: 'layout-dashboard', group: 'PRINCIPAL', show: () => true, render: vOverview },
   annees: { title: 'Années scolaires', icon: 'calendar-days', group: 'GESTION SCOLAIRE', show: () => can('settings.edit') || can('classes.view'), render: vYears },
   eleves: { title: 'Élèves', icon: 'graduation-cap', group: 'GESTION SCOLAIRE', show: () => can('students.view'), render: vStudents, list: lStudents },
-  assiduite: { title: 'Absences & retards', icon: 'calendar-check', group: 'GESTION SCOLAIRE', show: () => can('students.view'), render: vAttendance },
   controle: { title: 'Contrôle pédagogique', icon: 'clipboard-check', group: 'GESTION PÉDAGOGIQUE', show: () => can('grades.view') || can('reports.view'), render: vControl },
   professeurs: { title: 'Professeurs', icon: 'presentation', group: 'GESTION SCOLAIRE', show: () => can('teachers.view'), render: vTeachers, list: lTeachers },
   classes: { title: 'Classes', icon: 'school', group: 'GESTION SCOLAIRE', show: () => can('classes.view'), render: vClasses, list: lClasses },
@@ -95,7 +93,6 @@ function renderRoute(animate = true) {
   const view = $('view'); const scroll = window.scrollY;
   view.innerHTML = r.render();
   if (name === 'resultats' && S.loaded) runResults();
-  if (name === 'assiduite' && S.loaded) { const f=S.ui.attendance; const key=`${f.classId}|${f.date}`; if(f.classId && f.loadedFor!==key) loadAttendance(); }
   if (name === 'controle' && S.loaded) { const f=S.ui.control; const yearId=f.yearId || cur()?.id; if(yearId && f.loadedFor!==String(yearId)) loadControl(yearId); }
   if (animate) { view.classList.remove('is-entering'); void view.offsetWidth; view.classList.add('is-entering'); window.scrollTo(0, 0); }
   else window.scrollTo(0, scroll);
@@ -148,7 +145,7 @@ const ACTIONS = {
   school_year_created: ['Année scolaire créée', 'calendar-days', 'creation', true], class_created: ['Classe créée', 'school', 'creation'], school_year_updated: ['Dates de l’année scolaire modifiées', 'calendar-days', 'modification'], class_updated: ['Classe modifiée', 'school', 'modification'],
   student_created: ['Élève ajouté', 'user-plus', 'creation'], students_imported: ['Importation groupée d’élèves', 'users', 'creation', true], student_updated: ['Fiche élève modifiée', 'graduation-cap', 'modification'],
   teacher_created: ['Compte professeur créé', 'presentation', 'creation', true], teacher_updated: ['Professeur modifié', 'presentation', 'modification'],
-  attendance_saved: ['Appel enregistré', 'calendar-check', 'modification'], grades_submitted: ['Notes soumises à validation', 'send', 'creation'], grades_approved: ['Notes validées', 'shield-check', 'modification', true], grades_rejected: ['Notes renvoyées à corriger', 'alert-circle', 'modification', true],
+  grades_submitted: ['Notes soumises à validation', 'send', 'creation'], grades_approved: ['Notes validées', 'shield-check', 'modification', true], grades_rejected: ['Notes renvoyées à corriger', 'alert-circle', 'modification', true],
   subject_created: ['Matière créée', 'book-open', 'creation'], subject_updated: ['Matière modifiée', 'book-open', 'modification'], class_subject_assigned: ['Affectation enregistrée', 'link', 'creation'],
   timetable_created: ['Emploi du temps créé', 'clock', 'creation'], timetable_imported: ['Emploi du temps importé', 'upload', 'creation'], timetable_updated: ['Emploi du temps modifié', 'clock', 'modification'],
   timetable_document_replaced: ['Document d’emploi du temps remplacé', 'upload', 'modification'], timetable_published: ['Emploi du temps publié', 'send', 'modification'], timetable_unpublished: ['Emploi du temps dépublié', 'clock', 'modification'],
@@ -163,87 +160,6 @@ function describe(log) {
 }
 
 
-/* ============================== Assiduité & contrôle pédagogique ============================== */
-function renderAttendanceHistory(h) {
-  if (!h) return '<div class="ui-empty"><span class="ui-empty-icon">'+icon('history')+'</span><h3>Historique non chargé</h3><p>Choisis tes critères puis clique sur Rechercher.</p></div>';
-  const rows=h.items||[], names={PRESENT:'Présent',ABSENT:'Absent',LATE:'En retard',EXCUSED:'Justifié'};
-  const tones={PRESENT:'green',ABSENT:'red',LATE:'orange',EXCUSED:'blue'}, summary=h.summary||{};
-  const table=rows.length ? '<div class="ui-table-card"><table class="ui-table"><thead><tr><th>Date</th><th>Élève</th><th>Classe</th><th>Statut</th><th>Motif / observation</th><th>Enregistré par</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(fmtDate(x.attendance_date))+'</td><td><strong>'+esc(x.first_name)+' '+esc(x.last_name)+'</strong></td><td>'+esc(x.class_name)+'</td><td>'+badge(names[x.status]||x.status,tones[x.status]||'neutral')+'</td><td>'+esc(x.reason||'—')+'</td><td>'+esc(x.recorded_by||'—')+'</td></tr>').join('')+'</tbody></table></div>' : '<div class="ui-empty"><h3>Aucun résultat</h3><p>Aucun appel ne correspond à ces critères.</p></div>';
-  return '<div class="ui-kpis"><article class="ui-kpi"><span>Enregistrements</span><strong>'+h.total+'</strong></article><article class="ui-kpi"><span>Absences</span><strong>'+(summary.ABSENT||0)+'</strong></article><article class="ui-kpi"><span>Retards</span><strong>'+(summary.LATE||0)+'</strong></article><article class="ui-kpi"><span>Justifiés</span><strong>'+(summary.EXCUSED||0)+'</strong></article></div>'+table+'<div class="ui-card-foot"><span class="ui-card-sub">Page '+h.page+' sur '+Math.max(1,h.pages)+' · '+h.total+' résultat(s)</span><div class="ui-actions"><button type="button" class="ui-btn ui-btn--ghost" data-act="attendance-history-page" data-page="'+Math.max(1,h.page-1)+'" '+(h.page<=1?'disabled':'')+'>Précédent</button><button type="button" class="ui-btn ui-btn--ghost" data-act="attendance-history-page" data-page="'+Math.min(h.pages,h.page+1)+'" '+(h.page>=h.pages?'disabled':'')+'>Suivant</button></div></div>';
-}
-function vAttendance() {
-  const f=S.ui.attendance;
-  const classes=activeClasses();
-  const selected=f.classId || String(classes[0]?.id || '');
-  return pageHead('Absences & retards','Suivi quotidien de l’assiduité par classe.')+
-    `<section class="ui-card"><form class="ui-filters" data-attendance-form>
-      <label class="ui-field"><span class="ui-label">Classe</span><select class="ui-input" name="class_id">${classes.map(x=>`<option value="${x.id}" ${String(x.id)===String(selected)?'selected':''}>${esc(classLabel(x))}</option>`).join('')}</select></label>
-      <label class="ui-field"><span class="ui-label">Date</span><input class="ui-input" type="date" name="date" value="${esc(f.date)}" required></label>
-      <button class="ui-btn ui-btn--primary" type="button" data-act="attendance-load">${icon('search')}<span>Afficher</span></button>
-      <button class="ui-btn ui-btn--ghost" type="button" data-act="attendance-save" ${!f.students.length?'disabled':''}>${icon('save')}<span>Enregistrer l’appel</span></button>
-    </form></section>
-    <section class="ui-card"><div class="ui-card-head"><div><h2>Registre de présence</h2><p class="ui-card-sub">Présent, absent, en retard ou absence justifiée.</p></div></div>
-    ${f.students.length?`<div class="ui-table-card"><table class="ui-table"><thead><tr><th>Élève</th><th>Statut</th><th>Justification / observation</th></tr></thead><tbody>${f.students.map(s=>`<tr><td><strong>${esc(s.first_name)} ${esc(s.last_name)}</strong></td><td><select class="ui-input attendance-status" data-id="${s.enrollment_id}"><option value="PRESENT" ${s.status==='PRESENT'?'selected':''}>Présent</option><option value="ABSENT" ${s.status==='ABSENT'?'selected':''}>Absent</option><option value="LATE" ${s.status==='LATE'?'selected':''}>En retard</option><option value="EXCUSED" ${s.status==='EXCUSED'?'selected':''}>Justifié</option></select></td><td><input class="ui-input attendance-reason" data-id="${s.enrollment_id}" maxlength="500" placeholder="Motif (facultatif)" value="${esc(s.reason||'')}"></td></tr>`).join('')}</tbody></table></div>`:`<div class="ui-empty"><span class="ui-empty-icon">${icon('calendar-check')}</span><h3>Aucun appel chargé</h3><p>Choisissez une classe et une date, puis cliquez sur Afficher.</p></div>`}
-    </section>
-    <section class="ui-card">
-      <div class="ui-card-head"><div><h2>Historique des absences & retards</h2><p class="ui-card-sub">Retrouve les appels déjà enregistrés et filtre les résultats.</p></div><button class="ui-btn ui-btn--primary" type="button" data-act="attendance-history-load">${icon('search')}<span>Rechercher</span></button></div>
-      <form class="ui-filters" data-attendance-history-form>
-        <label class="ui-field"><span class="ui-label">Classe</span><select class="ui-input" name="class_id"><option value="">Toutes les classes</option>${classes.map(x=>`<option value="${x.id}" ${String(x.id)===String(f.history.classId)?'selected':''}>${esc(classLabel(x))}</option>`).join('')}</select></label>
-        <label class="ui-field"><span class="ui-label">Du</span><input class="ui-input" type="date" name="from" value="${esc(f.history.from)}"></label>
-        <label class="ui-field"><span class="ui-label">Au</span><input class="ui-input" type="date" name="to" value="${esc(f.history.to)}"></label>
-        <label class="ui-field"><span class="ui-label">Élève</span><input class="ui-input" name="search" maxlength="120" placeholder="Nom ou prénom" value="${esc(f.history.search)}"></label>
-        <label class="ui-field"><span class="ui-label">Statut</span><select class="ui-input" name="status"><option value="">Tous les statuts</option><option value="ABSENT" ${f.history.status==='ABSENT'?'selected':''}>Absent</option><option value="LATE" ${f.history.status==='LATE'?'selected':''}>En retard</option><option value="EXCUSED" ${f.history.status==='EXCUSED'?'selected':''}>Justifié</option><option value="PRESENT" ${f.history.status==='PRESENT'?'selected':''}>Présent</option></select></label>
-      </form>
-      <div id="attendance-history-results">${renderAttendanceHistory(f.history.data)}</div>
-    </section>`;
-}
-async function loadAttendance() {
-  const f=S.ui.attendance; if(!f.classId) return;
-  const key=`${f.classId}|${f.date}`;
-  try { const d=await api(`/api/admin/attendance?class_id=${encodeURIComponent(f.classId)}&date=${encodeURIComponent(f.date)}`); f.students=d.students||[]; f.loadedFor=key; renderRoute(false); }
-  catch(e){toast(e.message||'Impossible de charger les présences.','error');}
-}
-async function saveAttendance() {
-  const f=S.ui.attendance, form=document.querySelector('[data-attendance-form]'); if(!form) return;
-  f.classId=form.querySelector('[name=class_id]').value; f.date=form.querySelector('[name=date]').value;
-  const records=f.students.map(s=>({enrollment_id:s.enrollment_id,status:form.querySelector(`.attendance-status[data-id="${s.enrollment_id}"]`)?.value||'PRESENT',reason:form.querySelector(`.attendance-reason[data-id="${s.enrollment_id}"]`)?.value||''}));
-  await api('/api/admin/attendance',{method:'PUT',body:JSON.stringify({class_id:f.classId,date:f.date,records})});
-  // Synchroniser l'état local avec les valeurs réellement enregistrées en base.
-  // L'historique reconstruit la vue complète : sans cette mise à jour, le registre
-  // réaffiche les anciennes valeurs conservées dans f.students.
-  const savedById=new Map(records.map(r=>[String(r.enrollment_id),r]));
-  f.students=f.students.map(s=>{
-    const saved=savedById.get(String(s.enrollment_id));
-    return saved ? {...s,status:saved.status,reason:saved.reason} : s;
-  });
-  f.loadedFor=`${f.classId}|${f.date}`; toast('Appel enregistré avec succès.');
-}
-async function loadAttendanceHistory(page) {
-  const f=S.ui.attendance.history, form=document.querySelector('[data-attendance-history-form]');
-  if(form) {
-    f.classId=form.querySelector('[name=class_id]').value;
-    f.from=form.querySelector('[name=from]').value;
-    f.to=form.querySelector('[name=to]').value;
-    f.search=form.querySelector('[name=search]').value.trim();
-    f.status=form.querySelector('[name=status]').value;
-  }
-  if(f.from && f.to && f.from>f.to) { toast('La date de début doit précéder la date de fin.','error'); return; }
-  f.page=Number(page)||1;
-  const params=new URLSearchParams({page:String(f.page),page_size:'25'});
-  if(f.classId) params.set('class_id',f.classId);
-  if(f.from) params.set('from',f.from);
-  if(f.to) params.set('to',f.to);
-  if(f.search) params.set('search',f.search);
-  if(f.status) params.set('status',f.status);
-  try {
-    f.data=await api('/api/admin/attendance/history?'+params.toString());
-    // Actualiser uniquement les résultats. Ne pas reconstruire la page entière,
-    // sinon le formulaire de l'appel courant peut être réinitialisé.
-    const results=document.querySelector('#attendance-history-results');
-    if(results) results.innerHTML=renderAttendanceHistory(f.data);
-  }
-  catch(e) { toast(e.message||'Impossible de charger l’historique.','error'); }
-}
 function vControl() {
   const f=S.ui.control, years=D.years||[], selected=f.yearId||String(cur()?.id||'');
   const d=f.data||{}, items=d.items||[], submissions=d.submissions||[];
@@ -272,8 +188,7 @@ async function studentDossier(id) {
     const d=await api(`/api/admin/students/${encodeURIComponent(id)}/dossier`), s=d.student;
     const years=(d.enrollments||[]).map(x=>`<tr><td>${esc(x.school_year)}</td><td>${esc(x.class_name)}</td><td>${esc(x.status)}</td><td>${esc(fmtDate(x.enrolled_at))}</td></tr>`).join('');
     const grades=(d.grades||[]).map(x=>`<tr><td>${esc(x.school_year)}</td><td>${esc(x.term_name)}</td><td>${esc(x.subject_name)}</td><td>${esc(x.devoir1??'—')}</td><td>${esc(x.devoir2??'—')}</td><td>${esc(x.has_composition?x.composition??'—':'Sans composition')}</td></tr>`).join('');
-    const attendance=(d.attendance||[]).map(x=>`<tr><td>${esc(x.school_year)}</td><td>${x.total}</td><td>${x.absent||0}</td><td>${x.late||0}</td><td>${x.excused||0}</td></tr>`).join('');
-    modal({title:`Dossier scolaire · ${s.first_name} ${s.last_name}`,size:'lg',body:`<section class="ui-card"><h3>Informations personnelles</h3><p>${esc(s.first_name)} ${esc(s.last_name)} · ${esc(s.gender||'')}</p><p>Naissance : ${esc(fmtDate(s.birth_date))} · Responsable : ${esc(s.guardian_name||'—')} · Téléphone : ${esc(s.guardian_phone||'—')}</p></section><section class="ui-card"><h3>Parcours scolaire</h3><div class="ui-table-card"><table class="ui-table"><thead><tr><th>Année</th><th>Classe</th><th>Statut</th><th>Inscription</th></tr></thead><tbody>${years||'<tr><td colspan="4">Aucun historique.</td></tr>'}</tbody></table></div></section><section class="ui-card"><h3>Historique des notes</h3><div class="ui-table-card"><table class="ui-table"><thead><tr><th>Année</th><th>Semestre</th><th>Matière</th><th>Devoir 1</th><th>Devoir 2</th><th>Composition</th></tr></thead><tbody>${grades||'<tr><td colspan="6">Aucune note enregistrée.</td></tr>'}</tbody></table></div></section><section class="ui-card"><h3>Assiduité par année</h3><div class="ui-table-card"><table class="ui-table"><thead><tr><th>Année</th><th>Appels</th><th>Absences</th><th>Retards</th><th>Justifiées</th></tr></thead><tbody>${attendance||'<tr><td colspan="5">Aucune donnée d’assiduité.</td></tr>'}</tbody></table></div></section>`});
+    modal({title:`Dossier scolaire · ${s.first_name} ${s.last_name}`,size:'lg',body:`<section class="ui-card"><h3>Informations personnelles</h3><p>${esc(s.first_name)} ${esc(s.last_name)} · ${esc(s.gender||'')}</p><p>Naissance : ${esc(fmtDate(s.birth_date))} · Responsable : ${esc(s.guardian_name||'—')} · Téléphone : ${esc(s.guardian_phone||'—')}</p></section><section class="ui-card"><h3>Parcours scolaire</h3><div class="ui-table-card"><table class="ui-table"><thead><tr><th>Année</th><th>Classe</th><th>Statut</th><th>Inscription</th></tr></thead><tbody>${years||'<tr><td colspan="4">Aucun historique.</td></tr>'}</tbody></table></div></section><section class="ui-card"><h3>Historique des notes</h3><div class="ui-table-card"><table class="ui-table"><thead><tr><th>Année</th><th>Semestre</th><th>Matière</th><th>Devoir 1</th><th>Devoir 2</th><th>Composition</th></tr></thead><tbody>${grades||'<tr><td colspan="6">Aucune note enregistrée.</td></tr>'}</tbody></table></div>`});
   } catch(e){toast(e.message||'Impossible de charger le dossier scolaire.','error');}
 }
 
@@ -894,7 +809,32 @@ function lLogs() {
 function vBackups() {
   return pageHead('Sauvegardes', 'Export complet des données de la plateforme') + `<section class="ui-card ui-backup"><span class="ui-stat-ic ui-stat-ic--lg">${icon('database')}</span><div><h2>Télécharger une sauvegarde complète</h2><p>Génère un fichier JSON signé (somme de contrôle SHA-256) contenant l’ensemble des données scolaires et des comptes.</p>${S.lastBackup ? `<p class="ui-hint">Dernière sauvegarde téléchargée dans cette session : ${esc(fmtDateTime(S.lastBackup))}</p>` : ''}</div>${btn('Télécharger la sauvegarde', 'backup', 'download')}</section>
     <div class="ui-grid ui-grid--2"><section class="ui-card"><h2>Contenu de la sauvegarde</h2><ul class="ui-checklist"><li>${icon('circle-check')}Années, classes, élèves, inscriptions</li><li>${icon('circle-check')}Professeurs, matières, affectations, notes</li><li>${icon('circle-check')}Comptes administrateurs et permissions (hashs de mots de passe)</li><li>${icon('circle-check')}Journaux d’activité</li><li class="is-no">${icon('circle-x')}Sessions actives (exclues)</li></ul></section>
-    <section class="ui-card"><h2>Précautions</h2><ul class="ui-checklist is-warn"><li>${icon('triangle-alert')}Le fichier contient des données personnelles et des hashs de mots de passe : conservez-le dans un emplacement chiffré et privé.</li><li>${icon('triangle-alert')}Ne l’envoyez jamais par messagerie ni ne le déposez dans Git.</li><li>${icon('info')}La restauration n’est pas proposée dans l’interface : elle doit être réalisée manuellement, d’abord sur une base de test, jamais automatiquement en production.</li></ul></section></div>`;
+    <section class="ui-card"><h2>Précautions</h2><ul class="ui-checklist is-warn"><li>${icon('triangle-alert')}Le fichier contient des données personnelles et des hashs de mots de passe : conservez-le dans un emplacement chiffré et privé.</li><li>${icon('triangle-alert')}Ne l’envoyez jamais par messagerie ni ne le déposez dans Git.</li><li>${icon('info')}La restauration n’est pas proposée dans l’interface : elle doit être réalisée manuellement, d’abord sur une base de test, jamais automatiquement en production.</li></ul></section></div>` +
+    `<section class="ui-card ui-danger-zone"><h2>${icon('alert-triangle')} Zone de suppression définitive</h2><p>Efface toutes les données scolaires de la base : années, classes, élèves, inscriptions, notes, professeurs, matières, emplois du temps, journaux et autres données applicatives. Les comptes administrateurs, leurs rôles, permissions et sessions seront conservés.</p><p class="ui-hint">Cette opération est irréversible. Le mot de passe de l’administrateur principal sera demandé et vérifié par le serveur.</p>${btn('Supprimer toutes les données', 'reset-school-data', 'trash-2', 'danger')}</section>`;
+}
+async function resetSchoolData() {
+  const password = window.prompt('Pour confirmer la suppression, saisis le mot de passe de ton compte administrateur principal :');
+  if (password === null) return;
+  if (!password) { toast('Le mot de passe est obligatoire.', 'error'); return; }
+  const ok = await confirmDialog({
+    title: 'Suppression définitive de toutes les données',
+    message: 'Toutes les données scolaires seront effacées. Les comptes administrateurs resteront intacts. Cette action est irréversible.',
+    confirmText: 'Tout supprimer'
+  });
+  if (!ok) return;
+  try {
+    await api('/api/admin/reset-school-data', {
+      method: 'POST',
+      body: JSON.stringify({ password, confirmation: 'SUPPRIMER TOUTES LES DONNÉES' })
+    });
+    D.students = []; D.teachers = []; D.classes = []; D.subjects = []; D.assignments = []; D.years = []; D.terms = [];
+    S.ui.control = { yearId: '', loadedFor: '', data: null };
+    await loadAll();
+    go('accueil');
+    toast('Toutes les données scolaires ont été supprimées. Les comptes administrateurs sont conservés.');
+  } catch (error) {
+    toast(error.message || 'La suppression a échoué.', 'error');
+  }
 }
 async function downloadBackup() {
   const ok = await confirmDialog({ title: 'Télécharger la sauvegarde ?', message: 'Ce fichier contient <strong>toutes les données et les hashs de mots de passe</strong>. Conservez-le dans un emplacement sécurisé et privé.', confirmText: 'Télécharger' });
@@ -1100,10 +1040,6 @@ const ACT = {
   del: (d) => deleteEntity(d),
   'year-new': yearNew, 'year-view': (d) => yearView(d.id), 'year-edit': (d) => yearEdit(d.id),
   'student-new': studentNew, 'student-import': studentImport, 'student-view': (d) => studentView(d.id), 'student-edit': (d) => studentEdit(d.id), 'student-bulletin': (d) => showAdminStudentBulletin(d.id),
-  'attendance-load': () => { const f=S.ui.attendance; const form=document.querySelector('[data-attendance-form]'); f.classId=form?.querySelector('[name=class_id]')?.value||f.classId; f.date=form?.querySelector('[name=date]')?.value||f.date; f.loadedFor=''; loadAttendance(); },
-  'attendance-save': saveAttendance,
-  'attendance-history-load': () => loadAttendanceHistory(1),
-  'attendance-history-page': (d) => loadAttendanceHistory(d.page),
   'control-load': () => { const form=document.querySelector('[data-control-form]'); const year=form?.querySelector('[name=year_id]')?.value||S.ui.control.yearId||cur()?.id; S.ui.control.yearId=String(year||''); S.ui.control.loadedFor=''; loadControl(year); },
   'grade-review': (d) => reviewGradeSubmission(d.id,d.status),
   'bulletins-load': loadClassBulletins, 'bulletins-pdf': exportClassBulletins, 'bulletin-preview': (d) => previewClassBulletin(d.id), 'bulletin-observation-save': (d) => saveBulletinObservation(d.id),
@@ -1114,6 +1050,7 @@ const ACT = {
   'subject-new': subjectNew, 'subject-edit': (d) => subjectEdit(d.id),
   'assign-new': () => assignForm(null), 'assign-edit': (d) => assignForm((D.assignments || []).find((a) => String(a.id) === String(d.id))),
   backup: downloadBackup,
+  'reset-school-data': resetSchoolData,
   'search-go': (d) => { S.ui[d.key].q = d.q; S.ui[d.key].page = 1; $('search-results').classList.add('hidden'); $('global-search').value = ''; go(d.routeName); },
   'pilotage-page': (d) => { const page = Number(d.page); if (page < 1) return; S.ui.results.page = page; runResults(); },
   'pilotage-reset': () => { S.ui.results = {cls:'',term:'',data:null,page:1,year:'',period:'annual',series:'',threshold:'',search:'',sort:'desc'}; renderRoute(false); },
