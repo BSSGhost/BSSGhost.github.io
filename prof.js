@@ -324,6 +324,7 @@
     els.console.hidden = false;
     profNeedsPasswordChange = false;
     showDash();
+    refreshTeacherAnnouncementCount();
   }
 
   /* Stockage */
@@ -1235,6 +1236,18 @@
 
   function showTimetablesView() {
     showView(els.viewTimetables, { tab: 'timetables', afterShow: loadTimetables });
+  }
+
+  async function refreshTeacherAnnouncementCount() {
+    if (!els.announcementsCount || !isAuthenticated()) return;
+    try {
+      const response = await fetch('/api/teacher/announcements', { credentials: 'same-origin', cache: 'no-store' });
+      if (!response.ok) return;
+      const data = await response.json().catch(() => ({}));
+      const unread = Number(data.unread_count || 0);
+      els.announcementsCount.textContent = String(unread);
+      els.announcementsCount.hidden = unread === 0;
+    } catch {}
   }
 
   async function loadTeacherAnnouncements() {
@@ -5116,6 +5129,8 @@
       showDash();
     }
   };
+
+  window.setInterval(() => { if (isAuthenticated()) refreshTeacherAnnouncementCount(); }, 60000);
 
   async function init() {
     if (!els.screen || !els.loginCard || !els.console) return;
