@@ -14,6 +14,13 @@ test('le module scolaire expose les routes sécurisées d’assiduité et de dos
   assert.match(service, /ON DUPLICATE KEY UPDATE status=VALUES\(status\)/);
 });
 
+test('la recherche historique ne reconstruit pas le formulaire de saisie des appels', async () => {
+  const admin = await read('admin/js/app.js');
+  assert.match(admin, /id="attendance-history-results">\$\{renderAttendanceHistory\(f\.history\.data\)\}/);
+  assert.match(admin, /results\.innerHTML=renderAttendanceHistory\(f\.data\)/);
+  assert.doesNotMatch(admin, /f\.data=await api\('\/api\/admin\/attendance\/history\?'\+params\.toString\(\)\); renderRoute\(false\);/);
+});
+
 test('l’enregistrement d’un appel synchronise le registre affiché avant le rechargement de la vue', async () => {
   const admin = await read('admin/js/app.js');
   assert.match(admin, /const savedById=new Map\(records\.map\(r=>\[String\(r\.enrollment_id\),r\]\)\)/);
