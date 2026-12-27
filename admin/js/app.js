@@ -47,7 +47,8 @@ const LOADERS = {
   terms: { ok: () => can('subjects.view') || can('reports.view') || can('grades.view'), url: '/api/admin/terms', pick: (d) => d.terms },
   assignments: { ok: () => can('subjects.view'), url: '/api/admin/class-subjects', pick: (d) => d.assignments },
   users: { ok: () => isPrincipal(), url: '/api/admin/users', pick: (d) => { D.creatableRoles = Array.isArray(d.creatable_roles) ? d.creatable_roles : ['pedagogical']; return d.users; } },
-  logs: { ok: () => isPrincipal(), url: '/api/admin/audit/logs', pick: (d) => d.logs }
+  logs: { ok: () => isPrincipal(), url: '/api/admin/audit/logs', pick: (d) => d.logs },
+  announcements: { ok: () => isPrincipal() || can('settings.edit') || can('grades.edit'), url: '/api/admin/announcements', pick: (d) => d.announcements }
 };
 async function loadAll() {
   const keys = Object.keys(LOADERS).filter((k) => LOADERS[k].ok());
@@ -70,6 +71,7 @@ const ROUTES = {
   affectations: { title: 'Affectations', icon: 'link', group: 'GESTION PÉDAGOGIQUE', show: () => can('subjects.view'), render: vAssignments, list: lAssignments },
   emplois: { title: 'Emplois du temps', icon: 'clock', group: 'GESTION PÉDAGOGIQUE', show: () => can('timetable.view') || can('timetable.create') || can('timetable.upload'), render: () => TT.render() },
   bulletins: { title: 'Bulletins scolaires', icon: 'file-text', group: 'GESTION PÉDAGOGIQUE', show: () => can('reports.view') || can('reports.generate') || can('grades.view'), render: vBulletins },
+  annonces: { title: 'Annonces & notifications', icon: 'bell', group: 'GESTION SCOLAIRE', show: () => isPrincipal() || can('settings.edit') || can('grades.edit'), render: vAnnouncements },
   resultats: { title: 'Résultats & Statistiques', icon: 'bar-chart', group: 'GESTION PÉDAGOGIQUE', show: () => can('reports.view') || can('grades.view'), render: vResults, list: lResults },
   administrateurs: { title: 'Administrateurs', icon: 'shield-check', group: 'ADMINISTRATION', show: isPrincipal, render: vAdmins },
   journal: { title: 'Journal d’activité', icon: 'scroll-text', group: 'ADMINISTRATION', show: isPrincipal, render: vLogs, list: lLogs },
@@ -445,6 +447,36 @@ function teacherEdit(id) {
   const t = (D.teachers || []).find((x) => String(x.id) === String(id)); if (!t) return;
   formModal({ title: 'Modifier le professeur', fields: `${field('Nom complet', input('full_name', { required: true, maxlength: 140, value: t.full_name }))}${field('Téléphone', input('phone', { maxlength: 40, value: t.phone || '' }))}<p class="ui-hint">E-mail : ${esc(t.email)} (non modifiable).</p>`,
     onSubmit: async (fd, m) => { await api(`/api/admin/teachers/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ full_name: fd.get('full_name'), phone: fd.get('phone') }) }); m.close(); await mutate(async () => {}, 'Professeur mis à jour.'); } });
+}
+
+/* ============================== VUE : Annonces ============================== */
+function vAnnouncements() {
+  return pageHead('Annonces & notifications', 'Diffusez les informations importantes aux professeurs.', btn('Nouvelle annonce', 'announcement-new', 'plus')) +
+    need(() => '<div class="ui-stats"><article class="ui-stat"><span class="ui-stat-label">Annonces publiées</span><strong class="ui-stat-val">' + (D.announcements || []).filter((a) => a.is_published).length + '</strong></article><article class="ui-stat"><span class="ui-stat-label">Brouillons</span><strong class="ui-stat-val">' + (D.announcements || []).filter((a) => !a.is_published).length + '</strong></article></div><div id="list">' + lAnnouncements() + '</div>');
+}
+function lAnnouncements() {
+  const rows = D.announcements || [];
+  if (!rows.length) return empty('bell', 'Aucune annonce', 'Créez une annonce pour informer les professeurs.');
+  const priority = { NORMAL: ['Normale','blue'], IMPORTANT: ['Importante','orange'], URGENT: ['Urgente','red'] };
+  return '<div class="ui-cards">' + rows.map((a) => '<article class="ui-card"><div class="ui-card-top"><div><div class="ui-tags">' + badge(a.is_published ? 'Publiée' : 'Brouillon',a.is_published ? 'green' : 'orange') + badge(priority[a.priority]?.[0] || 'Normale',priority[a.priority]?.[1] || 'blue') + '</div><h2>' + esc(a.title) + '</h2></div>' + menu([{act:'announcement-toggle',label:a.is_published?'Retirer la publication':'Publier',icon:a.is_published?'eye-off':'send',data:{id:a.id,next:!a.is_published}},{act:'announcement-delete',label:'Supprimer',icon:'trash',danger:true,data:{id:a.id,title:a.title}}]) + '</div><p>' + esc(a.body) + '</p><p class="ui-card-sub">Destinataires : ' + (a.audience === 'ALL' ? 'Tous' : a.audience === 'TEACHERS' ? 'Professeurs' : a.audience === 'STUDENTS' ? 'Élèves' : 'Administrateurs') + ' · ' + (a.published_at ? fmtDateTime(a.published_at) : 'Non publiée') + '</p></article>').join('') + '</div>';
+}
+function announcementNew() {
+  formModal({title:'Publier une annonce',submitLabel:'Publier',fields:
+    field('Titre',input('title',{required:true,maxlength:180,placeholder:'Ex. Réunion pédagogique'})) +
+    field('Message','<textarea class="ui-input" name="body" rows="5" maxlength="8000" required placeholder="Rédigez les informations à communiquer…"></textarea>') +
+    '<div class="ui-row">' + field('Destinataires',select('audience',[{value:'TEACHERS',label:'Tous les professeurs'},{value:'ALL',label:'Tout le monde'},{value:'ADMINS',label:'Administrateurs'}],'TEACHERS')) + field('Importance',select('priority',[{value:'NORMAL',label:'Normale'},{value:'IMPORTANT',label:'Importante'},{value:'URGENT',label:'Urgente'}],'NORMAL')) + '</div>' +
+    field('Date d’expiration (facultatif)',input('expires_at',{type:'date'})) +
+    '<p class="ui-hint">L’annonce sera immédiatement visible dans l’espace de chaque professeur concerné.</p>',
+    onSubmit:async(fd,m)=>{await api('/api/admin/announcements',{method:'POST',body:JSON.stringify({title:fd.get('title'),body:fd.get('body'),audience:fd.get('audience'),priority:fd.get('priority'),expires_at:fd.get('expires_at')||null,is_published:true})});m.close();await mutate(async()=>{},'Annonce publiée et envoyée aux destinataires.');}});
+}
+async function announcementToggle(d) {
+  await api('/api/admin/announcements/' + encodeURIComponent(d.id),{method:'PATCH',body:JSON.stringify({is_published:d.next==='true'})});
+  await mutate(async()=>{},d.next==='true'?'Annonce publiée.':'Annonce dépubliée.');
+}
+async function announcementDelete(d) {
+  if(!window.confirm('Supprimer définitivement cette annonce ?'))return;
+  await api('/api/admin/announcements/' + encodeURIComponent(d.id),{method:'DELETE'});
+  await mutate(async()=>{},'Annonce supprimée.');
 }
 
 /* ============================== VUE : Classes ============================== */
@@ -1052,6 +1084,7 @@ const ACT = {
   'grade-review': (d) => reviewGradeSubmission(d.id,d.status),
   'bulletins-load': loadClassBulletins, 'bulletins-pdf': exportClassBulletins, 'bulletin-preview': (d) => previewClassBulletin(d.id), 'bulletin-observation-save': (d) => saveBulletinObservation(d.id),
   'admin-new': adminNew,
+  'announcement-new': announcementNew, 'announcement-toggle': announcementToggle, 'announcement-delete': announcementDelete,
   'teacher-new': teacherNew, 'teacher-view': (d) => teacherView(d.id), 'teacher-edit': (d) => teacherEdit(d.id),
   'class-new': classNew, 'class-edit': (d) => classEdit(d.id),
   'class-students': (d) => { S.ui.students = { q: '', cls: d.id, year: '', status: '', page: 1 }; go('eleves'); },
