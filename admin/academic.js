@@ -13,7 +13,8 @@ function tab(name){document.querySelectorAll('.tab').forEach(x=>x.classList.togg
 document.querySelectorAll('.tab').forEach(x=>x.addEventListener('click',()=>tab(x.dataset.tab)));
 const fmtDate=(v)=>v?new Date(String(v).slice(0,10)+'T12:00:00').toLocaleDateString('fr-FR'):'—';
 async function loadReferences(){
-  const [c,s,t,p]=await Promise.all([api('/api/admin/classes'),api('/api/admin/subjects'),api('/api/admin/terms'),api('/api/admin/teachers')]);
+  const results=await Promise.allSettled([api('/api/admin/classes'),api('/api/admin/subjects'),api('/api/admin/terms'),api('/api/admin/teachers')]);
+  const [c,s,t,p]=results.map(x=>x.status==='fulfilled'?x.value:{});
   classes=c.classes||[];subjects=s.subjects||[];terms=t.terms||[];
   $('#exam-class').innerHTML='<option value="">Toutes les classes</option>'+classes.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('');
   $('#exam-subject').innerHTML='<option value="">Toutes les matières</option>'+subjects.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('');
@@ -51,7 +52,7 @@ function renderAnnouncements(){
   if(!announcements.length){host.innerHTML='<div class="empty">Aucune annonce enregistrée.</div>';return;}
   host.innerHTML=announcements.map(x=>'<article class="item"><div><strong>'+esc(x.title)+'</strong><p>'+esc(x.body)+'</p><small>'+esc(x.audience)+' · '+esc(x.priority)+' · '+fmtDate(x.created_at)+'</small><p><span class="pill '+(x.is_published?'green':'orange')+'">'+(x.is_published?'Publiée':'Brouillon')+'</span></p></div><div class="actions"><button class="btn ghost" data-announcement-toggle="'+x.id+'" data-published="'+(!x.is_published)+'">'+(x.is_published?'Dépublier':'Publier')+'</button><button class="btn danger" data-announcement-delete="'+x.id+'">Supprimer</button></div></article>').join('');
 }
-async function loadAnnouncements(){const d=await api('/api/admin/announcements');announcements=d.announcements||[];renderAnnouncements();}
+async function loadAnnouncements(){try{const d=await api('/api/admin/announcements');announcements=d.announcements||[];renderAnnouncements();}catch(e){$('#announcement-list').innerHTML='<div class="notice">'+esc(e.message)+'</div>';}}
 $('#exam-form').addEventListener('submit',async e=>{
   e.preventDefault();const f=new FormData(e.currentTarget);const body=Object.fromEntries(f.entries());
   try{await api('/api/admin/exams',{method:'POST',body:JSON.stringify(body)});e.currentTarget.reset();await loadExams();toast('Évaluation enregistrée.');}catch(err){toast(err.message);}
