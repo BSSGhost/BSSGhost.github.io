@@ -408,7 +408,7 @@ async function teacherApi(req, res, url) {
   const teacher = context.teacher;
   if (req.method === 'GET' && url.pathname === '/api/teacher/me') return json(res, 200, { ok: true, user: teacher });
   if (await handleTeacherAnnouncements({ req, res, db, teacher, json })) return;
-  if (await handleTeacherCalendar({ req, res, db, json })) return;
+  if (await handleTeacherCalendar({ req, res, db, teacher, json })) return;
   if (await handleTeacherTimetables({ req, res, url, db, teacher, json, auditTeacher })) return;
   if (await handleTeacherSchoolManagement({ req, res, url, db, teacher, json, readJsonBody, auditTeacher })) return;
   if (allowChange) {
