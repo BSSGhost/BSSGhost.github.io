@@ -1,6 +1,6 @@
 import { getResultsPilotage } from './results-pilotage.service.js';
 
-const clean = (value, max = 5000) => String(value ?? '').replace(/[\\u0000-\\u001f\\u007f]/g, ' ').trim().slice(0, max);
+const clean = (value, max = 5000) => String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
 const positiveId = (value) => {
   const n = Number(value);
   return Number.isSafeInteger(n) && n > 0 ? n : null;
@@ -109,9 +109,9 @@ export async function handleAdminAcademicModules(h) {
     const termId=body.term_id ? positiveId(body.term_id) : null;
     const room=clean(body.room,120) || null;
     const startTime=String(body.start_time || '') || null, endTime=String(body.end_time || '') || null;
-    if(!title || !/^\\d{4}-\\d{2}-\\d{2}$/.test(examDate) || (body.class_id && !classId) || (body.subject_id && !subjectId) || (body.term_id && !termId)) return json(res,400,{error:'donnees_invalides'});
-    if(startTime && !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(startTime)) return json(res,400,{error:'heure_invalide'});
-    if(endTime && !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(endTime)) return json(res,400,{error:'heure_invalide'});
+    if(!title || !/^\d{4}-\d{2}-\d{2}$/.test(examDate) || (body.class_id && !classId) || (body.subject_id && !subjectId) || (body.term_id && !termId)) return json(res,400,{error:'donnees_invalides'});
+    if(startTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)) return json(res,400,{error:'heure_invalide'});
+    if(endTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(endTime)) return json(res,400,{error:'heure_invalide'});
     if(classId){const [valid]=await db.execute('SELECT id FROM classes WHERE id=? LIMIT 1',[classId]);if(!valid.length)return json(res,400,{error:'classe_introuvable'});}
     if(subjectId){const [valid]=await db.execute('SELECT id FROM subjects WHERE id=? LIMIT 1',[subjectId]);if(!valid.length)return json(res,400,{error:'matiere_introuvable'});}
     if(termId){const [valid]=await db.execute('SELECT id FROM terms WHERE id=? LIMIT 1',[termId]);if(!valid.length)return json(res,400,{error:'semestre_introuvable'});}
@@ -121,7 +121,7 @@ export async function handleAdminAcademicModules(h) {
     return json(res,201,{ok:true,id:result.insertId});
   }
 
-  const examMatch=p.match(/^\\/api\\/admin\\/exams\\/(\\d+)$/);
+  const examMatch=p.match(/^\/api\/admin\/exams\/(\d+)$/);
   if(examMatch && req.method==='PATCH'){
     if(!allowedManager(user,can))return json(res,403,{error:'droits_insuffisants'});
     const id=positiveId(examMatch[1]), body=await readJsonBody(req), status=String(body.status||'').toUpperCase();
@@ -153,13 +153,13 @@ export async function handleAdminAcademicModules(h) {
     const published=body.is_published===true;
     const expiresAt=body.expires_at ? String(body.expires_at) : null;
     if(!title || !content || !['ALL','STUDENTS','TEACHERS','ADMINS'].includes(audience) || !['NORMAL','IMPORTANT','URGENT'].includes(priority))return json(res,400,{error:'donnees_invalides'});
-    if(expiresAt && !/^\\d{4}-\\d{2}-\\d{2}$/.test(expiresAt))return json(res,400,{error:'date_expiration_invalide'});
+    if(expiresAt && !/^\d{4}-\d{2}-\d{2}$/.test(expiresAt))return json(res,400,{error:'date_expiration_invalide'});
     const [result]=await db.execute(`INSERT INTO school_announcements(title,body,audience,priority,is_published,published_at,expires_at,created_by)
       VALUES(?,?,?,?,?,IF(?=1,NOW(),NULL),?,?)`,[title,content,audience,priority,published?1:0,published?1:0,expiresAt,user.id]);
     await audit(db,user.id,'announcement_created','school_announcement',req,{announcement_id:result.insertId,audience,published});
     return json(res,201,{ok:true,id:result.insertId});
   }
-  const announcementMatch=p.match(/^\\/api\\/admin\\/announcements\\/(\\d+)$/);
+  const announcementMatch=p.match(/^\/api\/admin\/announcements\/(\d+)$/);
   if(announcementMatch && req.method==='PATCH'){
     if(!allowedManager(user,can))return json(res,403,{error:'droits_insuffisants'});
     const id=positiveId(announcementMatch[1]), body=await readJsonBody(req);
