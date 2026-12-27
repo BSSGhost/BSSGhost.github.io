@@ -20,7 +20,7 @@ import { handleAdminDeletions } from './backend/services/admin-delete.service.js
 import { handleAdminCreate, creatableRoles } from './backend/services/admin-create.service.js';
 import { handleAdminSchoolYearUpdate } from './backend/services/school-year.service.js';
 import { getResultsPilotage } from './backend/services/results-pilotage.service.js';
-import { handleAdminAcademicModules, handlePublicAnnouncements } from './backend/services/academic-modules.service.js';
+import { handleAdminAcademicModules, handlePublicAnnouncements, handleTeacherAnnouncements, handlePublicExams } from './backend/services/academic-modules.service.js';
 import { calculateSubjectAverage, calculateGeneralAverage, parseGradeValue, isValidCoefficient } from './school-calculations.js';
 import { generateTempPasswordData } from './backend/services/admin.service.js';
 import { init as initAdminAuth } from './backend/middleware/adminAuth.js';
@@ -407,6 +407,7 @@ async function teacherApi(req, res, url) {
   if (context.error) return json(res, context.error === 'changement_mot_de_passe_requis' ? 403 : 401, { error: context.error, user: context.teacher });
   const teacher = context.teacher;
   if (req.method === 'GET' && url.pathname === '/api/teacher/me') return json(res, 200, { ok: true, user: teacher });
+  if (await handleTeacherAnnouncements({ req, res, db, teacher, json })) return;
   if (await handleTeacherTimetables({ req, res, url, db, teacher, json, auditTeacher })) return;
   if (await handleTeacherSchoolManagement({ req, res, url, db, teacher, json, readJsonBody, auditTeacher })) return;
   if (allowChange) {
@@ -1402,6 +1403,10 @@ const server = createServer(async (req, res) => {
     }
   }
 
+  if (url.pathname === '/api/public/exams' && req.method === 'GET') {
+    try { const db = await getDb(); return await handlePublicExams({ db, res, json }); }
+    catch (error) { console.error('Public exams:', error?.code || '', error?.message || error); return json(res, 500, { error: 'serveur_indisponible' }); }
+  }
   if (url.pathname === '/api/public/announcements' && req.method === 'GET') {
     try { const db = await getDb(); return await handlePublicAnnouncements({ db, res, json }); }
     catch (error) { console.error('Public announcements:', error?.code || '', error?.message || error); return json(res, 500, { error: 'serveur_indisponible' }); }
