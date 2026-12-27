@@ -707,6 +707,47 @@ async function adminApi(req, res, url) {
   }
   const user = context.user;
 
+  // Réinitialisation intégrale des données scolaires : réservée à l'administrateur principal.
+  // Les comptes administrateurs, leurs rôles, permissions et sessions sont conservés.
+  if (req.method === 'POST' && url.pathname === '/api/admin/reset-school-data') {
+    if (user.role_name !== 'principal') return json(res, 403, { error: 'droits_insuffisants' });
+    const body = await readJsonBody(req);
+    const password = String(body.password || '');
+    if (password.length < 1 || password.length > 128 || body.confirmation !== 'SUPPRIMER TOUTES LES DONNÉES') {
+      return json(res, 400, { error: 'confirmation_invalide' });
+    }
+    const [adminRows] = await db.execute('SELECT password_hash FROM admin_users WHERE id=? AND is_active=TRUE LIMIT 1', [user.id]);
+    if (!adminRows.length || !(await passwordMatches(password, adminRows[0].password_hash))) {
+      return json(res, 401, { error: 'mot_de_passe_incorrect', message: 'Le mot de passe saisi est incorrect.' });
+    }
+    const connection = await db.getConnection();
+    let foreignKeysDisabled = false;
+    try {
+      const [tableRows] = await connection.query(
+        "SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE'"
+      );
+      const protectedTables = new Set(['admin_users', 'admin_sessions', 'roles', 'permissions', 'role_permissions']);
+      const tablesToClear = tableRows.map(row => row.name).filter(name => !protectedTables.has(name));
+      await connection.beginTransaction();
+      await connection.query('SET FOREIGN_KEY_CHECKS=0');
+      foreignKeysDisabled = true;
+      for (const tableName of tablesToClear) {
+        if (!/^[a-zA-Z0-9_]+$/.test(tableName)) throw new Error('nom_table_invalide');
+        await connection.query('DELETE FROM `' + tableName + '`');
+      }
+      await connection.commit();
+      return json(res, 200, { ok: true, cleared_tables: tablesToClear.length, message: 'Toutes les données scolaires ont été supprimées. Les comptes administrateurs sont conservés.' });
+    } catch (error) {
+      try { await connection.rollback(); } catch {}
+      throw error;
+    } finally {
+      if (foreignKeysDisabled) {
+        try { await connection.query('SET FOREIGN_KEY_CHECKS=1'); } catch {}
+      }
+      connection.release();
+    }
+  }
+
   // 4. Routes protégées — toutes utilisent maintenant le même objet user authentifié
 
   // Création d'un administrateur (principal uniquement — contrôles complets dans le service)
