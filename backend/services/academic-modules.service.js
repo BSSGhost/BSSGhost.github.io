@@ -60,6 +60,35 @@ async function ensureAcademicTables(db) {
   await schemaReady;
 }
 
+
+let calendarSchemaReady = null;
+async function ensureCalendarTable(db) {
+  if (!calendarSchemaReady) {
+    calendarSchemaReady = db.execute(`CREATE TABLE IF NOT EXISTS school_calendar_events (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+      title VARCHAR(180) NOT NULL,
+      description TEXT NULL,
+      event_type ENUM('HOMEWORK','COMPOSITION','EXAM','CLASS_COUNCIL','MEETING','SCHOOL_EVENT') NOT NULL DEFAULT 'SCHOOL_EVENT',
+      starts_at DATETIME NOT NULL,
+      ends_at DATETIME NULL,
+      all_day BOOLEAN NOT NULL DEFAULT FALSE,
+      location VARCHAR(180) NULL,
+      class_id BIGINT UNSIGNED NULL,
+      audience ENUM('ALL','TEACHERS','STUDENTS','ADMINS') NOT NULL DEFAULT 'ALL',
+      status ENUM('DRAFT','PUBLISHED','CANCELLED') NOT NULL DEFAULT 'DRAFT',
+      created_by BIGINT UNSIGNED NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (id), KEY idx_calendar_start (starts_at,status), KEY idx_calendar_audience (audience,status), KEY idx_calendar_class (class_id,starts_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`).then(() => true).catch((error) => { calendarSchemaReady = null; throw error; });
+  }
+  await calendarSchemaReady;
+}
+const calendarTypes = new Set(['HOMEWORK','COMPOSITION','EXAM','CLASS_COUNCIL','MEETING','SCHOOL_EVENT']);
+const calendarAudiences = new Set(['ALL','TEACHERS','STUDENTS','ADMINS']);
+const validCalendarDate = (value) => /^\\d{4}-\\d{2}-\\d{2}$/.test(String(value || '')) && !Number.isNaN(new Date(String(value) + 'T00:00:00Z').getTime());
+function calendarDateTime(date, time) { return date + ' ' + (time || '00:00') + ':00'; }
+
 function allowedManager(user, can) {
   return user?.role_name === 'principal' || can('settings.edit') || can('grades.edit');
 }
@@ -67,8 +96,9 @@ function allowedManager(user, can) {
 export async function handleAdminAcademicModules(h) {
   const { req, res, url, db, user, can, json, readJsonBody, audit } = h;
   const p = url.pathname;
-  if (!p.startsWith('/api/admin/academic-dashboard') && !p.startsWith('/api/admin/exams') && !p.startsWith('/api/admin/announcements')) return false;
+  if (!p.startsWith('/api/admin/academic-dashboard') && !p.startsWith('/api/admin/exams') && !p.startsWith('/api/admin/announcements') && !p.startsWith('/api/admin/calendar-events')) return false;
   await ensureAcademicTables(db);
+  if (p.startsWith('/api/admin/calendar-events')) await ensureCalendarTable(db);
 
   if (p === '/api/admin/academic-dashboard' && req.method === 'GET') {
     if (!(can('reports.view') || can('grades.view'))) return json(res,403,{error:'droits_insuffisants'});
@@ -151,6 +181,52 @@ export async function handleAdminAcademicModules(h) {
     if(!result.affectedRows)return json(res,404,{error:'examen_introuvable'});
     await audit(db,user.id,'exam_deleted','school_exam',req,{exam_id:id});
     return json(res,200,{ok:true});
+  }
+
+
+  if (p === '/api/admin/calendar-events' && req.method === 'GET') {
+    if (!allowedManager(user,can)) return json(res,403,{error:'droits_insuffisants'});
+    const [rows] = await db.execute(`SELECT e.id,e.title,e.description,e.event_type,e.starts_at,e.ends_at,e.all_day,e.location,e.class_id,e.audience,e.status,e.created_at,c.name AS class_name
+      FROM school_calendar_events e LEFT JOIN classes c ON c.id=e.class_id
+      WHERE e.starts_at >= DATE_SUB(CURRENT_DATE(), INTERVAL 90 DAY) AND e.starts_at < DATE_ADD(CURRENT_DATE(), INTERVAL 18 MONTH)
+      ORDER BY e.starts_at ASC LIMIT 800`);
+    return json(res,200,{events:rows});
+  }
+  if (p === '/api/admin/calendar-events' && req.method === 'POST') {
+    if (!allowedManager(user,can)) return json(res,403,{error:'droits_insuffisants'});
+    const body=await readJsonBody(req);
+    const title=clean(body.title,180), description=clean(body.description,5000)||null;
+    const type=String(body.event_type||'SCHOOL_EVENT').toUpperCase(), audience=String(body.audience||'ALL').toUpperCase();
+    const startDate=String(body.start_date||''), endDate=String(body.end_date||'')||startDate;
+    const startTime=String(body.start_time||''), endTime=String(body.end_time||'');
+    const allDay=body.all_day===true, location=clean(body.location,180)||null;
+    const classId=body.class_id?positiveId(body.class_id):null, status=String(body.status||'PUBLISHED').toUpperCase();
+    if(!title||!validCalendarDate(startDate)||!validCalendarDate(endDate)||endDate<startDate||!calendarTypes.has(type)||!calendarAudiences.has(audience)||!['DRAFT','PUBLISHED','CANCELLED'].includes(status)||(body.class_id&&!classId)) return json(res,400,{error:'donnees_invalides'});
+    if((startTime&&!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(startTime))||(endTime&&!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(endTime))) return json(res,400,{error:'heure_invalide'});
+    if(classId){const [valid]=await db.execute('SELECT id FROM classes WHERE id=? LIMIT 1',[classId]);if(!valid.length)return json(res,400,{error:'classe_introuvable'});}
+    const startsAt=calendarDateTime(startDate,allDay?'00:00':startTime);
+    const endsAt=allDay?calendarDateTime(endDate,'23:59'):endTime?calendarDateTime(endDate,endTime):null;
+    if(endsAt&&new Date(endsAt.replace(' ','T')+'Z')<new Date(startsAt.replace(' ','T')+'Z')) return json(res,400,{error:'plage_horaire_invalide'});
+    const [result]=await db.execute('INSERT INTO school_calendar_events(title,description,event_type,starts_at,ends_at,all_day,location,class_id,audience,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[title,description,type,startsAt,endsAt,allDay?1:0,location,classId,audience,status,user.id]);
+    await audit(db,user.id,'calendar_event_created','school_calendar_event',req,{event_id:result.insertId,event_type:type,status});
+    return json(res,201,{ok:true,id:result.insertId});
+  }
+  const calendarMatch=p.match(/^\\/api\\/admin\\/calendar-events\\/(\\d+)$/);
+  if(calendarMatch&&req.method==='PATCH'){
+    if(!allowedManager(user,can))return json(res,403,{error:'droits_insuffisants'});
+    const id=positiveId(calendarMatch[1]),body=await readJsonBody(req);
+    if(body.status!==undefined){const status=String(body.status).toUpperCase();if(!['DRAFT','PUBLISHED','CANCELLED'].includes(status))return json(res,400,{error:'statut_invalide'});const [result]=await db.execute('UPDATE school_calendar_events SET status=? WHERE id=?',[status,id]);if(!result.affectedRows)return json(res,404,{error:'evenement_introuvable'});await audit(db,user.id,'calendar_event_status_updated','school_calendar_event',req,{event_id:id,status});return json(res,200,{ok:true});}
+    const title=clean(body.title,180),description=clean(body.description,5000)||null,type=String(body.event_type||'SCHOOL_EVENT').toUpperCase(),audience=String(body.audience||'ALL').toUpperCase(),startDate=String(body.start_date||''),endDate=String(body.end_date||'')||startDate,startTime=String(body.start_time||''),endTime=String(body.end_time||''),allDay=body.all_day===true,location=clean(body.location,180)||null,classId=body.class_id?positiveId(body.class_id):null,status=String(body.status||'DRAFT').toUpperCase();
+    if(!title||!validCalendarDate(startDate)||!validCalendarDate(endDate)||endDate<startDate||!calendarTypes.has(type)||!calendarAudiences.has(audience)||!['DRAFT','PUBLISHED','CANCELLED'].includes(status)||(body.class_id&&!classId))return json(res,400,{error:'donnees_invalides'});
+    if((startTime&&!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(startTime))||(endTime&&!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(endTime)))return json(res,400,{error:'heure_invalide'});
+    if(classId){const [valid]=await db.execute('SELECT id FROM classes WHERE id=? LIMIT 1',[classId]);if(!valid.length)return json(res,400,{error:'classe_introuvable'});}
+    const startsAt=calendarDateTime(startDate,allDay?'00:00':startTime),endsAt=allDay?calendarDateTime(endDate,'23:59'):endTime?calendarDateTime(endDate,endTime):null;
+    const [result]=await db.execute('UPDATE school_calendar_events SET title=?,description=?,event_type=?,starts_at=?,ends_at=?,all_day=?,location=?,class_id=?,audience=?,status=? WHERE id=?',[title,description,type,startsAt,endsAt,allDay?1:0,location,classId,audience,status,id]);
+    if(!result.affectedRows)return json(res,404,{error:'evenement_introuvable'});await audit(db,user.id,'calendar_event_updated','school_calendar_event',req,{event_id:id,status});return json(res,200,{ok:true});
+  }
+  if(calendarMatch&&req.method==='DELETE'){
+    if(!allowedManager(user,can))return json(res,403,{error:'droits_insuffisants'});
+    const id=positiveId(calendarMatch[1]),[result]=await db.execute('DELETE FROM school_calendar_events WHERE id=?',[id]);if(!result.affectedRows)return json(res,404,{error:'evenement_introuvable'});await audit(db,user.id,'calendar_event_deleted','school_calendar_event',req,{event_id:id});return json(res,200,{ok:true});
   }
 
   if (p === '/api/admin/announcements' && req.method === 'GET') {
@@ -250,4 +326,24 @@ export async function handlePublicExams({db,res,json}) {
     WHERE e.status='PUBLISHED' AND e.exam_date>=CURRENT_DATE()
     ORDER BY e.exam_date,e.start_time LIMIT 100`);
   return json(res,200,{exams:rows});
+}
+
+export async function handleTeacherCalendar({req,res,db,json}) {
+  if(req.method!=='GET'||req.url?.split('?')[0]!=='/api/teacher/calendar')return false;
+  await ensureCalendarTable(db);
+  const [rows]=await db.execute(`SELECT e.id,e.title,e.description,e.event_type,e.starts_at,e.ends_at,e.all_day,e.location,c.name AS class_name
+    FROM school_calendar_events e LEFT JOIN classes c ON c.id=e.class_id
+    WHERE e.status='PUBLISHED' AND e.audience IN ('ALL','TEACHERS') AND e.starts_at>=DATE_SUB(CURRENT_DATE(),INTERVAL 30 DAY)
+      AND e.starts_at<DATE_ADD(CURRENT_DATE(),INTERVAL 18 MONTH)
+    ORDER BY e.starts_at ASC LIMIT 500`);
+  return json(res,200,{events:rows});
+}
+export async function handlePublicCalendar({db,res,json}) {
+  await ensureCalendarTable(db);
+  const [rows]=await db.execute(`SELECT e.id,e.title,e.description,e.event_type,e.starts_at,e.ends_at,e.all_day,e.location,c.name AS class_name
+    FROM school_calendar_events e LEFT JOIN classes c ON c.id=e.class_id
+    WHERE e.status='PUBLISHED' AND e.audience IN ('ALL','STUDENTS') AND e.starts_at>=DATE_SUB(CURRENT_DATE(),INTERVAL 7 DAY)
+      AND e.starts_at<DATE_ADD(CURRENT_DATE(),INTERVAL 12 MONTH)
+    ORDER BY e.starts_at ASC LIMIT 500`);
+  return json(res,200,{events:rows});
 }
