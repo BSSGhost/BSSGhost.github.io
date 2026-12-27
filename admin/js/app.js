@@ -194,7 +194,7 @@ function vAttendance() {
         <label class="ui-field"><span class="ui-label">Élève</span><input class="ui-input" name="search" maxlength="120" placeholder="Nom ou prénom" value="${esc(f.history.search)}"></label>
         <label class="ui-field"><span class="ui-label">Statut</span><select class="ui-input" name="status"><option value="">Tous les statuts</option><option value="ABSENT" ${f.history.status==='ABSENT'?'selected':''}>Absent</option><option value="LATE" ${f.history.status==='LATE'?'selected':''}>En retard</option><option value="EXCUSED" ${f.history.status==='EXCUSED'?'selected':''}>Justifié</option><option value="PRESENT" ${f.history.status==='PRESENT'?'selected':''}>Présent</option></select></label>
       </form>
-      ${renderAttendanceHistory(f.history.data)}
+      <div id="attendance-history-results">${renderAttendanceHistory(f.history.data)}</div>
     </section>`;
 }
 async function loadAttendance() {
@@ -235,7 +235,13 @@ async function loadAttendanceHistory(page) {
   if(f.to) params.set('to',f.to);
   if(f.search) params.set('search',f.search);
   if(f.status) params.set('status',f.status);
-  try { f.data=await api('/api/admin/attendance/history?'+params.toString()); renderRoute(false); }
+  try {
+    f.data=await api('/api/admin/attendance/history?'+params.toString());
+    // Actualiser uniquement les résultats. Ne pas reconstruire la page entière,
+    // sinon le formulaire de l'appel courant peut être réinitialisé.
+    const results=document.querySelector('#attendance-history-results');
+    if(results) results.innerHTML=renderAttendanceHistory(f.data);
+  }
   catch(e) { toast(e.message||'Impossible de charger l’historique.','error'); }
 }
 function vControl() {
