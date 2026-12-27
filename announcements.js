@@ -15,12 +15,15 @@
   `;
   document.head.appendChild(style);
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  fetch('/api/public/announcements',{credentials:'same-origin'}).then(r=>r.ok?r.json():Promise.reject()).then(data=>{
-    const rows=Array.isArray(data.announcements)?data.announcements:[];
-    if(!rows.length)return;
-    const button=document.createElement('button');button.className='sm-ann-btn';button.type='button';button.innerHTML='Annonces <span class="sm-ann-count">'+rows.length+'</span>';
+  Promise.all([fetch('/api/public/announcements',{credentials:'same-origin'}),fetch('/api/public/exams',{credentials:'same-origin'})]).then(async responses=>{
+    if(responses.some(r=>!r.ok))throw new Error('feed_unavailable');
+    const [annData,examData]=await Promise.all(responses.map(r=>r.json()));
+    const rows=Array.isArray(annData.announcements)?annData.announcements:[];
+    const exams=Array.isArray(examData.exams)?examData.exams:[];
+    if(!rows.length&&!exams.length)return;
+    const button=document.createElement('button');button.className='sm-ann-btn';button.type='button';button.innerHTML='Infos scolaires <span class="sm-ann-count">'+(rows.length+exams.length)+'</span>';
     const panel=document.createElement('section');panel.className='sm-ann-panel';panel.hidden=true;panel.setAttribute('aria-label','Annonces de l’établissement');
-    panel.innerHTML='<div class="sm-ann-head"><strong>Informations de l’établissement</strong><button type="button" class="sm-ann-close" aria-label="Fermer">✕</button></div>'+rows.map(x=>{
+    panel.innerHTML='<div class="sm-ann-head"><strong>Informations de l’établissement</strong><button type="button" class="sm-ann-close" aria-label="Fermer">✕</button></div>'+(exams.length?'<article class="sm-ann-item"><span class="sm-ann-tag important">Examens à venir</span>'+exams.map(x=>'<div style="padding:7px 0;border-bottom:1px solid #edf0f5"><h4>'+esc(x.title)+'</h4><p>'+esc(new Date(String(x.exam_date).slice(0,10)+"T12:00:00").toLocaleDateString("fr-FR"))+' · '+esc([x.class_name,x.subject_name,x.term_name].filter(Boolean).join(' · ')||'Toutes les classes')+' · '+esc(String(x.start_time||'').slice(0,5)||'Horaire à préciser')+'</p></div>').join('')+'</article>':'')+rows.map(x=>{
       const level=x.priority==='URGENT'?'urgent':x.priority==='IMPORTANT'?'important':'';
       const label=x.priority==='URGENT'?'Urgent':x.priority==='IMPORTANT'?'Important':'Information';
       return '<article class="sm-ann-item"><span class="sm-ann-tag '+level+'">'+label+'</span><h4>'+esc(x.title)+'</h4><p>'+esc(x.body)+'</p></article>';
