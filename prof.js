@@ -1268,11 +1268,12 @@
         return;
       }
       const priorityLabel = { URGENT: 'Urgente', IMPORTANT: 'Importante', NORMAL: 'Normale' };
+      const categoryLabel = { GENERAL: 'Information générale', COMPOSITION: 'Composition', MEETING: 'Réunion', CLASS_COUNCIL: 'Conseil de classe', RESULTS: 'Résultats' };
       els.announcementsBody.innerHTML = rows.map((item) => {
         const unreadClass = Number(item.is_read) ? '' : ' is-unread';
         const date = item.published_at ? new Date(item.published_at).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }) : '';
         return '<article class="prof-panel' + unreadClass + '" style="margin-bottom:14px;border-left:4px solid ' + (item.priority === 'URGENT' ? '#dc5555' : item.priority === 'IMPORTANT' ? '#e9a23b' : '#2456a6') + '">'
-          + '<div class="prof-panel-head"><h4>' + escHtml(item.title) + '</h4><span class="prof-view-subtitle">' + (priorityLabel[item.priority] || 'Normale') + '</span></div>'
+          + '<div class="prof-panel-head"><h4>' + escHtml(item.title) + '</h4><span class="prof-view-subtitle">' + (categoryLabel[item.category] || 'Information générale') + ' · ' + (priorityLabel[item.priority] || 'Normale') + '</span></div>'
           + '<p style="white-space:pre-wrap;line-height:1.7">' + escHtml(item.body) + '</p>'
           + '<div class="prof-view-subtitle">' + escHtml(date) + (Number(item.is_read) ? ' · Déjà lue' : ' · Nouvelle notification') + '</div>'
           + (Number(item.is_read) ? '' : '<div style="display:flex;justify-content:flex-end;margin-top:12px"><button type="button" class="prof-hero-cta" data-announcement-read="' + Number(item.id) + '">Marquer comme lue</button></div>')
