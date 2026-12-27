@@ -1,4 +1,4 @@
-/* Installation additive du module Assiduité + validation pédagogique.
+/* Retrait du module Assiduité et installation de la validation pédagogique.
    PowerShell : $env:SCHOOL_MANAGEMENT_ALLOW_DB="sunu_moyenne"; $env:CONFIRM_SCHOOL_MANAGEMENT_INSTALL="YES"; npm run install-school-management */
 import 'dotenv/config';
 import mysql from 'mysql2/promise';
@@ -12,7 +12,7 @@ if(process.env.SCHOOL_MANAGEMENT_ALLOW_DB!==dbName)fail(`Confirme la base exacte
 if(process.env.CONFIRM_SCHOOL_MANAGEMENT_INSTALL!=='YES')fail('Confirmation manquante : $env:CONFIRM_SCHOOL_MANAGEMENT_INSTALL="YES".');
 const sql=await readFile(new URL('../database/migrations/school-management.sql',import.meta.url),'utf8');
 const statements=sql.split(';').map(s=>s.replace(/^\s*--.*$/gm,'').trim()).filter(Boolean);
-if(statements.length!==2||!statements.every(s=>/^CREATE TABLE IF NOT EXISTS (student_attendance|grade_submissions)/i.test(s)))fail('Migration inattendue : aucune écriture effectuée.');
+if(statements.length!==2||!statements.some(s=>/^DROP TABLE IF EXISTS student_attendance$/i.test(s))||!statements.some(s=>/^CREATE TABLE IF NOT EXISTS grade_submissions/i.test(s)))fail('Migration inattendue : aucune écriture effectuée.');
 const ssl=await getDbSslConfig();
 const db=await mysql.createConnection({host:process.env.DB_HOST,port:Number(process.env.DB_PORT||3306),user:process.env.DB_USER,password:process.env.DB_PASSWORD||'',database:dbName,...(ssl?{ssl}:{})});
 try{
@@ -24,6 +24,7 @@ try{
  if(missing.length)fail('Prérequis absents : '+missing.join(', ')+'. Aucune écriture effectuée.');
  for(const statement of statements)await db.query(statement);
  const [check]=await db.query(`SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('student_attendance','grade_submissions')`);
- if(check.length!==2)fail('Vérification incomplète : les deux tables ne sont pas présentes.');
- console.log(`Installation terminée et vérifiée dans ${dbName} : student_attendance, grade_submissions.`);
+ const namesAfter=new Set(check.map(x=>x.name));
+ if(namesAfter.has('student_attendance')||!namesAfter.has('grade_submissions'))fail('Vérification incomplète : student_attendance doit être absente et grade_submissions présente.');
+ console.log(`Migration terminée et vérifiée dans ${dbName} : student_attendance supprimée, grade_submissions conservée.`);
 }finally{await db.end();}
