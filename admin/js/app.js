@@ -74,6 +74,7 @@ const ROUTES = {
   annonces: { title: 'Annonces & notifications', icon: 'bell', group: 'GESTION SCOLAIRE', show: () => isPrincipal() || can('settings.edit') || can('grades.edit'), render: vAnnouncements },
   resultats: { title: 'Résultats & Statistiques', icon: 'bar-chart', group: 'GESTION PÉDAGOGIQUE', show: () => can('reports.view') || can('grades.view'), render: vResults, list: lResults },
   administrateurs: { title: 'Administrateurs', icon: 'shield-check', group: 'ADMINISTRATION', show: isPrincipal, render: vAdmins },
+  identifiants: { title: 'Gestion des identifiants', icon: 'key-round', group: 'ADMINISTRATION', show: isPrincipal, render: vCredentials },
   journal: { title: 'Journal d’activité', icon: 'scroll-text', group: 'ADMINISTRATION', show: isPrincipal, render: vLogs, list: lLogs },
   sauvegardes: { title: 'Sauvegardes', icon: 'database', group: 'ADMINISTRATION', show: isPrincipal, render: vBackups },
   compte: { title: 'Mon compte', icon: 'circle-user', group: 'COMPTE', show: () => true, render: vAccount }
@@ -746,6 +747,35 @@ function vAdmins() {
   });
 }
 
+/* ============================== VUE : Identifiants ============================== */
+function vCredentials() {
+  const admins = D.users || []; const teachers = D.teachers || [];
+  return pageHead('Gestion des identifiants', 'Comptes administrateurs et professeurs', '') +
+    '<section class="ui-card ui-note">' + icon('shield-check') + '<div><h2>Accès sécurisé aux comptes</h2><p>Les mots de passe actuels ne sont jamais consultables, même par l’administrateur principal. Vous pouvez toutefois générer un nouveau mot de passe temporaire pour un compte. Il sera affiché une seule fois et devra être changé à la prochaine connexion.</p></div></section>' +
+    '<section class="ui-card"><div class="ui-card-top"><div><h2>Administrateurs</h2><p class="ui-card-sub">Comptes principaux et pédagogiques</p></div><span class="ui-count">' + admins.length + '</span></div>' +
+    (admins.length ? '<div class="ui-table-card"><div class="ui-scroll"><table class="ui-table"><thead><tr><th>Nom</th><th>E-mail / identifiant</th><th>Rôle</th><th>État</th><th>Action</th></tr></thead><tbody>' +
+      admins.map((u) => '<tr><td><strong>' + esc(u.full_name) + '</strong></td><td>' + esc(u.email) + '</td><td>' + esc(roleLabel(u.role_name)) + '</td><td>' + (u.is_active ? badge('Actif','green') : badge('Désactivé','neutral')) + '</td><td>' +
+        (u.role_name === 'principal' || Number(u.id) === Number(S.user?.id) ? '<span class="ui-muted">Non réinitialisable ici</span>' : '<button type="button" class="ui-btn ui-btn--ghost" data-act="credential-reset" data-kind="admin" data-id="' + esc(u.id) + '" data-name="' + esc(u.full_name) + '">' + icon('refresh-ccw') + '<span>Réinitialiser</span></button>') +
+      '</td></tr>').join('') + '</tbody></table></div></div>' : empty('shield-check','Aucun administrateur')) + '</section>' +
+    '<section class="ui-card"><div class="ui-card-top"><div><h2>Professeurs</h2><p class="ui-card-sub">Comptes de connexion des enseignants</p></div><span class="ui-count">' + teachers.length + '</span></div>' +
+    (teachers.length ? '<div class="ui-table-card"><div class="ui-scroll"><table class="ui-table"><thead><tr><th>Nom</th><th>E-mail / identifiant</th><th>État</th><th>Action</th></tr></thead><tbody>' +
+      teachers.map((t) => '<tr><td><strong>' + esc(t.full_name) + '</strong></td><td>' + esc(t.email) + '</td><td>' + (t.is_active ? badge('Actif','green') : badge('Désactivé','neutral')) + '</td><td><button type="button" class="ui-btn ui-btn--ghost" data-act="credential-reset" data-kind="teacher" data-id="' + esc(t.id) + '" data-name="' + esc(t.full_name) + '">' + icon('refresh-ccw') + '<span>Réinitialiser</span></button></td></tr>').join('') +
+      '</tbody></table></div></div>' : empty('presentation','Aucun professeur')) + '</section>';
+}
+async function resetCredential({kind,id,name}) {
+  if (!isPrincipal()) throw new Error('Droits insuffisants.');
+  const teacher = kind === 'teacher'; if (!teacher && kind !== 'admin') throw new Error('Type de compte invalide.');
+  const ok = await confirmDialog({title:'Réinitialiser le mot de passe ?',message:'Un nouveau mot de passe temporaire sera créé pour <strong>' + esc(name) + '</strong>. L’ancien mot de passe cessera immédiatement de fonctionner.',confirmText:'Générer le nouveau mot de passe',danger:true});
+  if (!ok) return;
+  const endpoint = teacher ? '/api/admin/teachers/' : '/api/admin/users/';
+  const data = await api(endpoint + encodeURIComponent(id) + '/reset-password',{method:'POST',body:'{}'});
+  const password = data.temporary_password || data.tempPassword;
+  if (!password) throw new Error('Le serveur n’a pas retourné le mot de passe temporaire.');
+  await loadAll(); renderRoute(false);
+  const accountEmail = teacher ? data.teacher?.email : (D.users || []).find((u) => String(u.id) === String(id))?.email;
+  modal({title:'Nouveau mot de passe temporaire',size:'sm',body:'<p>Compte : <strong>' + esc(name) + '</strong></p>' + (accountEmail ? '<p>Identifiant : <strong>' + esc(accountEmail) + '</strong></p>' : '') + '<p class="ui-confirm-text">Copiez ce mot de passe et transmettez-le directement à son titulaire. Il ne sera plus affiché après fermeture de cette fenêtre.</p><div class="ui-secret"><code>' + esc(password) + '</code><button type="button" class="ui-icon-btn" data-copy="' + esc(password) + '" aria-label="Copier le mot de passe">' + icon('copy') + '</button></div>',footer:'<button type="button" class="ui-btn ui-btn--primary" data-close>Fermer</button>'});
+}
+
 /* ---- Création d'un administrateur (la sécurité reste côté serveur : rôle, permissions, validation) ---- */
 const PW_SETS = ['abcdefghijkmnopqrstuvwxyz', 'ABCDEFGHJKLMNPQRSTUVWXYZ', '23456789', '!@#$%&*?+='];
 function secureIndex(max) { // tirage uniforme sans biais (rejet) avec le générateur cryptographique du navigateur
@@ -1096,6 +1126,7 @@ const ACT = {
   'grade-review': (d) => reviewGradeSubmission(d.id,d.status),
   'bulletins-load': loadClassBulletins, 'bulletins-pdf': exportClassBulletins, 'bulletin-preview': (d) => previewClassBulletin(d.id), 'bulletin-observation-save': (d) => saveBulletinObservation(d.id),
   'admin-new': adminNew,
+  'credential-reset': resetCredential,
   'announcement-new': announcementNew, 'announcement-edit': announcementEdit, 'announcement-toggle': announcementToggle, 'announcement-delete': announcementDelete,
   'teacher-new': teacherNew, 'teacher-view': (d) => teacherView(d.id), 'teacher-edit': (d) => teacherEdit(d.id),
   'class-new': classNew, 'class-edit': (d) => classEdit(d.id),
