@@ -458,7 +458,7 @@ function lAnnouncements() {
   const rows = D.announcements || [];
   if (!rows.length) return empty('bell', 'Aucune annonce', 'Créez une annonce pour informer les professeurs.');
   const priority = { NORMAL: ['Normale','blue'], IMPORTANT: ['Importante','orange'], URGENT: ['Urgente','red'] };
-  return '<div class="ui-cards">' + rows.map((a) => '<article class="ui-card"><div class="ui-card-top"><div><div class="ui-tags">' + badge(a.is_published ? 'Publiée' : 'Brouillon',a.is_published ? 'green' : 'orange') + badge(priority[a.priority]?.[0] || 'Normale',priority[a.priority]?.[1] || 'blue') + '</div><h2>' + esc(a.title) + '</h2></div>' + menu([{act:'announcement-toggle',label:a.is_published?'Retirer la publication':'Publier',icon:a.is_published?'eye-off':'send',data:{id:a.id,next:!a.is_published}},{act:'announcement-delete',label:'Supprimer',icon:'trash',danger:true,data:{id:a.id,title:a.title}}]) + '</div><p>' + esc(a.body) + '</p><p class="ui-card-sub">Destinataires : ' + (a.audience === 'ALL' ? 'Tous' : a.audience === 'TEACHERS' ? 'Professeurs' : a.audience === 'STUDENTS' ? 'Élèves' : 'Administrateurs') + ' · ' + (a.published_at ? fmtDateTime(a.published_at) : 'Non publiée') + '</p></article>').join('') + '</div>';
+  return '<div class="ui-cards">' + rows.map((a) => '<article class="ui-card"><div class="ui-card-top"><div><div class="ui-tags">' + badge(a.is_published ? 'Publiée' : 'Brouillon',a.is_published ? 'green' : 'orange') + badge(priority[a.priority]?.[0] || 'Normale',priority[a.priority]?.[1] || 'blue') + badge(({GENERAL:'Information',COMPOSITION:'Composition',MEETING:'Réunion',CLASS_COUNCIL:'Conseil de classe',RESULTS:'Résultats'})[a.category] || 'Information','blue') + '</div><h2>' + esc(a.title) + '</h2></div>' + menu([{act:'announcement-edit',label:'Modifier',icon:'pencil',data:{id:a.id}},{act:'announcement-toggle',label:a.is_published?'Retirer la publication':'Publier',icon:a.is_published?'eye-off':'send',data:{id:a.id,next:!a.is_published}},{act:'announcement-delete',label:'Supprimer',icon:'trash',danger:true,data:{id:a.id,title:a.title}}]) + '</div><p>' + esc(a.body) + '</p><p class="ui-card-sub">Destinataires : ' + (a.audience === 'ALL' ? 'Tous' : a.audience === 'TEACHERS' ? 'Professeurs' : a.audience === 'STUDENTS' ? 'Élèves' : 'Administrateurs') + ' · ' + (a.published_at ? fmtDateTime(a.published_at) : 'Non publiée') + '</p></article>').join('') + '</div>';
 }
 function announcementNew() {
   formModal({title:'Publier une annonce',submitLabel:'Publier',fields:
@@ -469,6 +469,17 @@ function announcementNew() {
     field('Date d’expiration (facultatif)',input('expires_at',{type:'date'})) +
     '<p class="ui-hint">L’annonce sera immédiatement visible dans l’espace de chaque professeur concerné.</p>',
     onSubmit:async(fd,m)=>{await api('/api/admin/announcements',{method:'POST',body:JSON.stringify({title:fd.get('title'),body:fd.get('body'),category:fd.get('category'),audience:fd.get('audience'),priority:fd.get('priority'),expires_at:fd.get('expires_at')||null,is_published:true})});m.close();await mutate(async()=>{},'Annonce publiée et envoyée aux destinataires.');}});
+}
+function announcementEdit(d) {
+  const a=(D.announcements||[]).find((item)=>String(item.id)===String(d.id));
+  if(!a)return;
+  formModal({title:'Modifier l’annonce',submitLabel:'Enregistrer',fields:
+    field('Titre',input('title',{required:true,maxlength:180,value:a.title})) +
+    field('Message','<textarea class="ui-input" name="body" rows="5" maxlength="8000" required>'+esc(a.body)+'</textarea>') +
+    '<div class="ui-row">' + field('Type d’annonce',select('category',[{value:'GENERAL',label:'Information générale'},{value:'COMPOSITION',label:'Composition'},{value:'MEETING',label:'Réunion'},{value:'CLASS_COUNCIL',label:'Conseil de classe'},{value:'RESULTS',label:'Résultats'}],a.category||'GENERAL')) + field('Importance',select('priority',[{value:'NORMAL',label:'Normale'},{value:'IMPORTANT',label:'Importante'},{value:'URGENT',label:'Urgente'}],a.priority||'NORMAL')) + '</div>' +
+    field('Destinataires',select('audience',[{value:'TEACHERS',label:'Tous les professeurs'},{value:'ALL',label:'Tout le monde'},{value:'ADMINS',label:'Administrateurs'}],a.audience||'TEACHERS')) +
+    field('Date d’expiration',input('expires_at',{type:'date',value:a.expires_at?String(a.expires_at).slice(0,10):''})),
+    onSubmit:async(fd,m)=>{await api('/api/admin/announcements/'+encodeURIComponent(a.id),{method:'PATCH',body:JSON.stringify({title:fd.get('title'),body:fd.get('body'),category:fd.get('category'),priority:fd.get('priority'),audience:fd.get('audience'),expires_at:fd.get('expires_at')||null,is_published:Boolean(a.is_published)})});m.close();await mutate(async()=>{},'Annonce mise à jour.');}});
 }
 async function announcementToggle(d) {
   await api('/api/admin/announcements/' + encodeURIComponent(d.id),{method:'PATCH',body:JSON.stringify({is_published:d.next==='true'})});
@@ -1085,7 +1096,7 @@ const ACT = {
   'grade-review': (d) => reviewGradeSubmission(d.id,d.status),
   'bulletins-load': loadClassBulletins, 'bulletins-pdf': exportClassBulletins, 'bulletin-preview': (d) => previewClassBulletin(d.id), 'bulletin-observation-save': (d) => saveBulletinObservation(d.id),
   'admin-new': adminNew,
-  'announcement-new': announcementNew, 'announcement-toggle': announcementToggle, 'announcement-delete': announcementDelete,
+  'announcement-new': announcementNew, 'announcement-edit': announcementEdit, 'announcement-toggle': announcementToggle, 'announcement-delete': announcementDelete,
   'teacher-new': teacherNew, 'teacher-view': (d) => teacherView(d.id), 'teacher-edit': (d) => teacherEdit(d.id),
   'class-new': classNew, 'class-edit': (d) => classEdit(d.id),
   'class-students': (d) => { S.ui.students = { q: '', cls: d.id, year: '', status: '', page: 1 }; go('eleves'); },
