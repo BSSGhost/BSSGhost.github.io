@@ -5,6 +5,8 @@ const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
 const service = await readFile(new URL('../backend/services/academic-modules.service.js', import.meta.url), 'utf8');
 const page = await readFile(new URL('../admin/academic.html', import.meta.url), 'utf8');
 const script = await readFile(new URL('../admin/academic.js', import.meta.url), 'utf8');
+const adminApp = await readFile(new URL('../admin/js/app.js', import.meta.url), 'utf8');
+const teacherApp = await readFile(new URL('../prof.js', import.meta.url), 'utf8');
 
 test('les modules examens et annonces sont raccordés aux routes admin et publiques', () => {
   assert.match(server, /handleAdminAcademicModules/);
@@ -17,4 +19,16 @@ test('les modules examens et annonces sont raccordés aux routes admin et publiq
   assert.match(page, /Examens & compositions/);
   assert.match(page, /Annonces & notifications/);
   assert.ok(script.includes("/api/admin/exams"));
+});
+
+
+test('le calendrier scolaire est disponible pour les administrateurs et les professeurs', () => {
+  assert.match(service, /school_calendar_events/);
+  assert.match(service, /calendar-events/);
+  assert.match(service, /handleTeacherCalendar/);
+  assert.match(service, /handlePublicCalendar/);
+  assert.match(server, /api\\/public\\/calendar/);
+  assert.match(adminApp, /Calendrier scolaire/);
+  assert.match(adminApp, /calendar-new/);
+  assert.match(teacherApp, /api\\/teacher\\/calendar/);
 });
