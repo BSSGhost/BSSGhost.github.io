@@ -41,7 +41,7 @@ function sessionExpired() { S.user = null; show('login'); toast('Votre session a
 const LOADERS = {
   overview: { ok: () => true, url: '/api/admin/overview', pick: (d) => d.stats },
   years: { ok: () => can('classes.view') || can('reports.view') || can('grades.view'), url: '/api/admin/school-years', pick: (d) => d.school_years },
-  classes: { ok: () => can('classes.view') || can('reports.view') || can('grades.view'), url: '/api/admin/classes', pick: (d) => d.classes },
+  classes: { ok: () => can('classes.view') || can('reports.view') || can('grades.view') || can('grades.edit'), url: '/api/admin/classes', pick: (d) => d.classes },
   students: { ok: () => can('students.view'), url: '/api/admin/students', pick: (d) => d.students },
   teachers: { ok: () => can('teachers.view'), url: '/api/admin/teachers', pick: (d) => d.teachers },
   subjects: { ok: () => can('subjects.view'), url: '/api/admin/subjects', pick: (d) => d.subjects },
