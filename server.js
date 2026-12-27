@@ -1316,6 +1316,19 @@ async function adminApi(req, res, url) {
       throw error;
     }
   }
+  // Réinitialisation sécurisée du mot de passe d'un professeur, réservée au principal.
+  const teacherResetMatch = url.pathname.match(/^\/api\/admin\/teachers\/(\d+)\/reset-password$/);
+  if (req.method === 'POST' && teacherResetMatch) {
+    if (user.role_name !== 'principal') return json(res, 403, { error: 'droits_insuffisants' });
+    const teacherId = Number(teacherResetMatch[1]);
+    const [teachers] = await db.execute('SELECT id,email,full_name FROM teachers WHERE id=? LIMIT 1', [teacherId]);
+    if (!teachers.length) return json(res, 404, { error: 'professeur_introuvable' });
+    const temporaryPassword = randomBytes(18).toString('base64url');
+    const hashed = await passwordHash(temporaryPassword);
+    await db.execute('UPDATE teachers SET password_hash=?, must_change_password=TRUE WHERE id=?', [hashed, teacherId]);
+    await audit(db, user.id, 'teacher_password_reset', 'teacher', req, { teacher_id: teacherId, email: teachers[0].email });
+    return json(res, 200, { ok: true, teacher: teachers[0], temporary_password: temporaryPassword, message: 'Mot de passe temporaire généré. Le professeur devra le changer à sa prochaine connexion.' });
+  }
   if (req.method === 'GET' && url.pathname === '/api/admin/backup') {
     if (user.role_name !== 'principal') return json(res,403,{error:'droits_insuffisants'});
     const backupTables = [
