@@ -8,11 +8,11 @@ const script = await readFile(new URL('../admin/academic.js', import.meta.url), 
 
 test('les modules examens et annonces sont raccordés aux routes admin et publiques', () => {
   assert.match(server, /handleAdminAcademicModules/);
-  assert.match(server, /api\\/public\\/announcements/);
+  assert.ok(server.includes("/api/public/announcements"));
   assert.match(service, /school_exams/);
   assert.match(service, /school_announcements/);
   assert.match(service, /academic-dashboard/);
   assert.match(page, /Examens & compositions/);
   assert.match(page, /Annonces & notifications/);
-  assert.match(script, /api\\/admin\\/exams/);
+  assert.ok(script.includes("/api/admin/exams"));
 });
