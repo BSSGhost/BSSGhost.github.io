@@ -128,6 +128,10 @@
     viewRanking: $('prof-view-ranking'),
     viewStats: $('prof-view-stats'),
     viewTimetables: $('prof-view-timetables'),
+    viewAnnouncements: $('prof-view-announcements'),
+    announcementsBody: $('prof-announcements-body'),
+    announcementsCount: $('prof-announcements-count'),
+    tabAnnouncements: $('prof-tab-announcements'),
     ttBody: $('prof-tt-body'),
     tabTimetables: $('prof-tab-timetables'),
     tabDash: $('prof-tab-dash'),
@@ -1161,7 +1165,7 @@
   }
 
   function profViewsList() {
-    return [els.viewDash, els.viewStudents, els.viewRanking, els.viewStats, els.viewTimetables, els.viewHome, els.viewClass, els.viewSubject];
+    return [els.viewDash, els.viewStudents, els.viewRanking, els.viewStats, els.viewTimetables, els.viewAnnouncements, els.viewHome, els.viewClass, els.viewSubject];
   }
 
   function showView(target, opts) {
@@ -1231,6 +1235,42 @@
 
   function showTimetablesView() {
     showView(els.viewTimetables, { tab: 'timetables', afterShow: loadTimetables });
+  }
+
+  async function loadTeacherAnnouncements() {
+    if (!els.announcementsBody) return;
+    els.announcementsBody.innerHTML = '<p class="tt-none">Chargement des notifications…</p>';
+    try {
+      const response = await fetch('/api/teacher/announcements', { credentials: 'same-origin', cache: 'no-store' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || data.error || 'Chargement impossible');
+      const rows = Array.isArray(data.announcements) ? data.announcements : [];
+      const unread = rows.filter((item) => !Number(item.is_read)).length;
+      if (els.announcementsCount) {
+        els.announcementsCount.textContent = String(unread);
+        els.announcementsCount.hidden = unread === 0;
+      }
+      if (!rows.length) {
+        els.announcementsBody.innerHTML = '<div class="prof-panel"><p class="tt-none">Aucune annonce pour le moment. Les informations publiées par l’administration apparaîtront ici.</p></div>';
+        return;
+      }
+      const priorityLabel = { URGENT: 'Urgente', IMPORTANT: 'Importante', NORMAL: 'Normale' };
+      els.announcementsBody.innerHTML = rows.map((item) => {
+        const unreadClass = Number(item.is_read) ? '' : ' is-unread';
+        const date = item.published_at ? new Date(item.published_at).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+        return '<article class="prof-panel' + unreadClass + '" style="margin-bottom:14px;border-left:4px solid ' + (item.priority === 'URGENT' ? '#dc5555' : item.priority === 'IMPORTANT' ? '#e9a23b' : '#2456a6') + '">'
+          + '<div class="prof-panel-head"><h4>' + escHtml(item.title) + '</h4><span class="prof-view-subtitle">' + (priorityLabel[item.priority] || 'Normale') + '</span></div>'
+          + '<p style="white-space:pre-wrap;line-height:1.7">' + escHtml(item.body) + '</p>'
+          + '<div class="prof-view-subtitle">' + escHtml(date) + (Number(item.is_read) ? ' · Déjà lue' : ' · Nouvelle notification') + '</div>'
+          + (Number(item.is_read) ? '' : '<div style="display:flex;justify-content:flex-end;margin-top:12px"><button type="button" class="prof-hero-cta" data-announcement-read="' + Number(item.id) + '">Marquer comme lue</button></div>')
+          + '</article>';
+      }).join('');
+    } catch (error) {
+      els.announcementsBody.innerHTML = '<div class="prof-panel"><p class="tt-none">Impossible de charger les notifications : ' + escHtml(error.message) + '</p></div>';
+    }
+  }
+  function showAnnouncementsView() {
+    showView(els.viewAnnouncements, { tab: 'announcements', afterShow: loadTeacherAnnouncements });
   }
 
   async function loadTimetables() {
@@ -1460,7 +1500,8 @@
       students: els.tabStudents,
       ranking: els.tabRanking,
       stats: els.tabStats,
-      timetables: els.tabTimetables
+      timetables: els.tabTimetables,
+      announcements: els.tabAnnouncements
     };
     const activeBtn = tabMap[which];
     Object.values(tabMap).forEach((btn) => {
@@ -4804,6 +4845,18 @@
     if (els.tabRanking) els.tabRanking.addEventListener('click', showRankingView);
     if (els.tabStats) els.tabStats.addEventListener('click', showStatsView);
     if (els.tabTimetables) els.tabTimetables.addEventListener('click', showTimetablesView);
+    if (els.tabAnnouncements) els.tabAnnouncements.addEventListener('click', showAnnouncementsView);
+    if (els.announcementsBody) els.announcementsBody.addEventListener('click', async (event) => {
+      const button = event.target.closest('[data-announcement-read]');
+      if (!button) return;
+      button.disabled = true;
+      try {
+        const response = await fetch('/api/teacher/announcements/' + encodeURIComponent(button.dataset.announcementRead) + '/read', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || data.error || 'Action impossible');
+        await loadTeacherAnnouncements();
+      } catch (error) { button.disabled = false; window.alert(error.message); }
+    });
 
     /* Boutons de la bannière "Votre espace professeur" */
     document.querySelectorAll('.prof-hero-cta[data-act]').forEach((btn) => {
