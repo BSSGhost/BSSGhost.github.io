@@ -177,9 +177,22 @@ export async function handleAdminAcademicModules(h) {
   if(announcementMatch && req.method==='PATCH'){
     if(!allowedManager(user,can))return json(res,403,{error:'droits_insuffisants'});
     const id=positiveId(announcementMatch[1]), body=await readJsonBody(req);
-    if(typeof body.is_published!=='boolean')return json(res,400,{error:'statut_invalide'});
-    await db.execute('UPDATE school_announcements SET is_published=?,published_at=IF(?=1,COALESCE(published_at,NOW()),NULL) WHERE id=?',[body.is_published?1:0,body.is_published?1:0,id]);
-    await audit(db,user.id,'announcement_status_updated','school_announcement',req,{announcement_id:id,is_published:body.is_published});
+    if(typeof body.is_published==='boolean' && !body.title){
+      const [result]=await db.execute('UPDATE school_announcements SET is_published=?,published_at=IF(?=1,COALESCE(published_at,NOW()),NULL) WHERE id=?',[body.is_published?1:0,body.is_published?1:0,id]);
+      if(!result.affectedRows)return json(res,404,{error:'annonce_introuvable'});
+      await audit(db,user.id,'announcement_status_updated','school_announcement',req,{announcement_id:id,is_published:body.is_published});
+      return json(res,200,{ok:true});
+    }
+    const title=clean(body.title,180), content=clean(body.body,8000);
+    const audience=String(body.audience||'TEACHERS').toUpperCase(), priority=String(body.priority||'NORMAL').toUpperCase();
+    const category=String(body.category||'GENERAL').toUpperCase(), published=body.is_published===true;
+    const expiresAt=body.expires_at ? String(body.expires_at) : null;
+    if(!title || !content || !['ALL','STUDENTS','TEACHERS','ADMINS'].includes(audience) || !['NORMAL','IMPORTANT','URGENT'].includes(priority) || !['GENERAL','COMPOSITION','MEETING','CLASS_COUNCIL','RESULTS'].includes(category))return json(res,400,{error:'donnees_invalides'});
+    if(expiresAt && !/^\d{4}-\d{2}-\d{2}$/.test(expiresAt))return json(res,400,{error:'date_expiration_invalide'});
+    const [result]=await db.execute('UPDATE school_announcements SET title=?,body=?,category=?,audience=?,priority=?,is_published=?,published_at=IF(?=1,COALESCE(published_at,NOW()),NULL),expires_at=? WHERE id=?',
+      [title,content,category,audience,priority,published?1:0,published?1:0,expiresAt,id]);
+    if(!result.affectedRows)return json(res,404,{error:'annonce_introuvable'});
+    await audit(db,user.id,'announcement_updated','school_announcement',req,{announcement_id:id,is_published:published,audience,category});
     return json(res,200,{ok:true});
   }
   if(announcementMatch && req.method==='DELETE'){
