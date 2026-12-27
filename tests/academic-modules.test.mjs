@@ -27,8 +27,8 @@ test('le calendrier scolaire est disponible pour les administrateurs et les prof
   assert.match(service, /calendar-events/);
   assert.match(service, /handleTeacherCalendar/);
   assert.match(service, /handlePublicCalendar/);
-  assert.match(server, /api\\/public\\/calendar/);
+  assert.ok(server.includes('/api/public/calendar'));
   assert.match(adminApp, /Calendrier scolaire/);
   assert.match(adminApp, /calendar-new/);
-  assert.match(teacherApp, /api\\/teacher\\/calendar/);
+  assert.ok(teacherApp.includes('/api/teacher/calendar'));
 });
