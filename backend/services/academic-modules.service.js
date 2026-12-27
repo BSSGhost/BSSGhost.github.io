@@ -51,6 +51,10 @@ async function ensureAcademicTables(db) {
       if (!Number(proctorColumn[0]?.total || 0)) {
         await db.execute('ALTER TABLE school_exams ADD COLUMN proctor_teacher_id BIGINT UNSIGNED NULL AFTER room');
       }
+      const [announcementCategory] = await db.execute("SELECT COUNT(*) AS total FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='school_announcements' AND COLUMN_NAME='category'");
+      if (!Number(announcementCategory[0]?.total || 0)) {
+        await db.execute("ALTER TABLE school_announcements ADD COLUMN category ENUM('GENERAL','COMPOSITION','MEETING','CLASS_COUNCIL','RESULTS') NOT NULL DEFAULT 'GENERAL' AFTER body");
+      }
     })().catch((error) => { schemaReady = null; throw error; });
   }
   await schemaReady;
@@ -151,7 +155,7 @@ export async function handleAdminAcademicModules(h) {
 
   if (p === '/api/admin/announcements' && req.method === 'GET') {
     if (!allowedManager(user,can)) return json(res,403,{error:'droits_insuffisants'});
-    const [rows]=await db.execute(`SELECT id,title,body,audience,priority,is_published,published_at,expires_at,created_at
+    const [rows]=await db.execute(`SELECT id,title,body,category,audience,priority,is_published,published_at,expires_at,created_at
       FROM school_announcements ORDER BY created_at DESC LIMIT 300`);
     return json(res,200,{announcements:rows});
   }
@@ -159,12 +163,13 @@ export async function handleAdminAcademicModules(h) {
     if (!allowedManager(user,can)) return json(res,403,{error:'droits_insuffisants'});
     const body=await readJsonBody(req), title=clean(body.title,180), content=clean(body.body,8000);
     const audience=String(body.audience||'ALL').toUpperCase(), priority=String(body.priority||'NORMAL').toUpperCase();
+    const category=String(body.category||'GENERAL').toUpperCase();
     const published=body.is_published===true;
     const expiresAt=body.expires_at ? String(body.expires_at) : null;
-    if(!title || !content || !['ALL','STUDENTS','TEACHERS','ADMINS'].includes(audience) || !['NORMAL','IMPORTANT','URGENT'].includes(priority))return json(res,400,{error:'donnees_invalides'});
+    if(!title || !content || !['ALL','STUDENTS','TEACHERS','ADMINS'].includes(audience) || !['NORMAL','IMPORTANT','URGENT'].includes(priority) || !['GENERAL','COMPOSITION','MEETING','CLASS_COUNCIL','RESULTS'].includes(category))return json(res,400,{error:'donnees_invalides'});
     if(expiresAt && !/^\d{4}-\d{2}-\d{2}$/.test(expiresAt))return json(res,400,{error:'date_expiration_invalide'});
-    const [result]=await db.execute(`INSERT INTO school_announcements(title,body,audience,priority,is_published,published_at,expires_at,created_by)
-      VALUES(?,?,?,?,?,IF(?=1,NOW(),NULL),?,?)`,[title,content,audience,priority,published?1:0,published?1:0,expiresAt,user.id]);
+    const [result]=await db.execute(`INSERT INTO school_announcements(title,body,category,audience,priority,is_published,published_at,expires_at,created_by)
+      VALUES(?,?,?,?,?,?,IF(?=1,NOW(),NULL),?,?)`,[title,content,category,audience,priority,published?1:0,published?1:0,expiresAt,user.id]);
     await audit(db,user.id,'announcement_created','school_announcement',req,{announcement_id:result.insertId,audience,published});
     return json(res,201,{ok:true,id:result.insertId});
   }
@@ -214,7 +219,7 @@ export async function handleTeacherAnnouncements({req,res,db,teacher,json}) {
     return json(res,200,{ok:true});
   }
   if(path==='/api/teacher/announcements' && req.method==='GET'){
-    const [rows]=await db.execute("SELECT a.id,a.title,a.body,a.priority,a.published_at,a.expires_at,CASE WHEN r.announcement_id IS NULL THEN 0 ELSE 1 END AS is_read FROM school_announcements a LEFT JOIN school_announcement_reads r ON r.announcement_id=a.id AND r.teacher_id=? WHERE a.is_published=TRUE AND a.audience IN ('ALL','TEACHERS') AND (a.expires_at IS NULL OR a.expires_at>=CURRENT_DATE()) ORDER BY CASE a.priority WHEN 'URGENT' THEN 0 WHEN 'IMPORTANT' THEN 1 ELSE 2 END,a.published_at DESC LIMIT 100",[teacher.id]);
+    const [rows]=await db.execute("SELECT a.id,a.title,a.body,a.category,a.priority,a.published_at,a.expires_at,CASE WHEN r.announcement_id IS NULL THEN 0 ELSE 1 END AS is_read FROM school_announcements a LEFT JOIN school_announcement_reads r ON r.announcement_id=a.id AND r.teacher_id=? WHERE a.is_published=TRUE AND a.audience IN ('ALL','TEACHERS') AND (a.expires_at IS NULL OR a.expires_at>=CURRENT_DATE()) ORDER BY CASE a.priority WHEN 'URGENT' THEN 0 WHEN 'IMPORTANT' THEN 1 ELSE 2 END,a.published_at DESC LIMIT 100",[teacher.id]);
     return json(res,200,{announcements:rows,unread_count:rows.filter(row=>!Number(row.is_read)).length});
   }
   return false;
