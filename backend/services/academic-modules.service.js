@@ -328,21 +328,22 @@ export async function handlePublicExams({db,res,json}) {
   return json(res,200,{exams:rows});
 }
 
-export async function handleTeacherCalendar({req,res,db,json}) {
+export async function handleTeacherCalendar({req,res,db,teacher,json}) {
   if(req.method!=='GET'||req.url?.split('?')[0]!=='/api/teacher/calendar')return false;
   await ensureCalendarTable(db);
   const [rows]=await db.execute(`SELECT e.id,e.title,e.description,e.event_type,e.starts_at,e.ends_at,e.all_day,e.location,c.name AS class_name
     FROM school_calendar_events e LEFT JOIN classes c ON c.id=e.class_id
     WHERE e.status='PUBLISHED' AND e.audience IN ('ALL','TEACHERS') AND e.starts_at>=DATE_SUB(CURRENT_DATE(),INTERVAL 30 DAY)
       AND e.starts_at<DATE_ADD(CURRENT_DATE(),INTERVAL 18 MONTH)
-    ORDER BY e.starts_at ASC LIMIT 500`);
+      AND (e.class_id IS NULL OR EXISTS (SELECT 1 FROM teacher_class_access a WHERE a.class_id=e.class_id AND a.teacher_id=? AND a.is_active=TRUE))
+    ORDER BY e.starts_at ASC LIMIT 500`,[teacher.id]);
   return json(res,200,{events:rows});
 }
 export async function handlePublicCalendar({db,res,json}) {
   await ensureCalendarTable(db);
   const [rows]=await db.execute(`SELECT e.id,e.title,e.description,e.event_type,e.starts_at,e.ends_at,e.all_day,e.location,c.name AS class_name
     FROM school_calendar_events e LEFT JOIN classes c ON c.id=e.class_id
-    WHERE e.status='PUBLISHED' AND e.audience IN ('ALL','STUDENTS') AND e.starts_at>=DATE_SUB(CURRENT_DATE(),INTERVAL 7 DAY)
+    WHERE e.status='PUBLISHED' AND e.audience IN ('ALL','STUDENTS') AND e.class_id IS NULL AND e.starts_at>=DATE_SUB(CURRENT_DATE(),INTERVAL 7 DAY)
       AND e.starts_at<DATE_ADD(CURRENT_DATE(),INTERVAL 12 MONTH)
     ORDER BY e.starts_at ASC LIMIT 500`);
   return json(res,200,{events:rows});
