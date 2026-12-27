@@ -208,6 +208,14 @@ async function saveAttendance() {
   f.classId=form.querySelector('[name=class_id]').value; f.date=form.querySelector('[name=date]').value;
   const records=f.students.map(s=>({enrollment_id:s.enrollment_id,status:form.querySelector(`.attendance-status[data-id="${s.enrollment_id}"]`)?.value||'PRESENT',reason:form.querySelector(`.attendance-reason[data-id="${s.enrollment_id}"]`)?.value||''}));
   await api('/api/admin/attendance',{method:'PUT',body:JSON.stringify({class_id:f.classId,date:f.date,records})});
+  // Synchroniser l'état local avec les valeurs réellement enregistrées en base.
+  // L'historique reconstruit la vue complète : sans cette mise à jour, le registre
+  // réaffiche les anciennes valeurs conservées dans f.students.
+  const savedById=new Map(records.map(r=>[String(r.enrollment_id),r]));
+  f.students=f.students.map(s=>{
+    const saved=savedById.get(String(s.enrollment_id));
+    return saved ? {...s,status:saved.status,reason:saved.reason} : s;
+  });
   f.loadedFor=`${f.classId}|${f.date}`; toast('Appel enregistré avec succès.');
 }
 async function loadAttendanceHistory(page) {
