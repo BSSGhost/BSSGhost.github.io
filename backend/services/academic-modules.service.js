@@ -201,15 +201,23 @@ export async function handlePublicAnnouncements({db,res,json}) {
 
 
 export async function handleTeacherAnnouncements({req,res,db,teacher,json}) {
-  if (req.method !== 'GET' || req.url?.split('?')[0] !== '/api/teacher/announcements') return false;
+  const path=req.url?.split('?')[0] || '';
+  if (!path.startsWith('/api/teacher/announcements')) return false;
   await ensureAcademicTables(db);
-  const [rows]=await db.execute(`SELECT id,title,body,priority,published_at,expires_at
-    FROM school_announcements
-    WHERE is_published=TRUE AND audience IN ('ALL','TEACHERS')
-      AND (expires_at IS NULL OR expires_at>=CURRENT_DATE())
-    ORDER BY CASE priority WHEN 'URGENT' THEN 0 WHEN 'IMPORTANT' THEN 1 ELSE 2 END,published_at DESC
-    LIMIT 50`);
-  return json(res,200,{announcements:rows});
+  await db.execute('CREATE TABLE IF NOT EXISTS school_announcement_reads (announcement_id BIGINT UNSIGNED NOT NULL, teacher_id BIGINT UNSIGNED NOT NULL, read_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (announcement_id,teacher_id), KEY idx_announcement_reads_teacher (teacher_id,read_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+  const match=path.match(/^\\/api\\/teacher\\/announcements\\/(\\d+)\\/read$/);
+  if(match && req.method==='POST'){
+    const id=positiveId(match[1]);
+    const [visible]=await db.execute("SELECT id FROM school_announcements WHERE id=? AND is_published=TRUE AND audience IN ('ALL','TEACHERS') AND (expires_at IS NULL OR expires_at>=CURRENT_DATE()) LIMIT 1",[id]);
+    if(!visible.length)return json(res,404,{error:'annonce_introuvable'});
+    await db.execute('INSERT INTO school_announcement_reads(announcement_id,teacher_id) VALUES(?,?) ON DUPLICATE KEY UPDATE read_at=VALUES(read_at)',[id,teacher.id]);
+    return json(res,200,{ok:true});
+  }
+  if(path==='/api/teacher/announcements' && req.method==='GET'){
+    const [rows]=await db.execute("SELECT a.id,a.title,a.body,a.priority,a.published_at,a.expires_at,CASE WHEN r.announcement_id IS NULL THEN 0 ELSE 1 END AS is_read FROM school_announcements a LEFT JOIN school_announcement_reads r ON r.announcement_id=a.id AND r.teacher_id=? WHERE a.is_published=TRUE AND a.audience IN ('ALL','TEACHERS') AND (a.expires_at IS NULL OR a.expires_at>=CURRENT_DATE()) ORDER BY CASE a.priority WHEN 'URGENT' THEN 0 WHEN 'IMPORTANT' THEN 1 ELSE 2 END,a.published_at DESC LIMIT 100",[teacher.id]);
+    return json(res,200,{announcements:rows,unread_count:rows.filter(row=>!Number(row.is_read)).length});
+  }
+  return false;
 }
 
 export async function handlePublicExams({db,res,json}) {
