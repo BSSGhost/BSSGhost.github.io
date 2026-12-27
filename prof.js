@@ -1541,7 +1541,8 @@
       ranking: els.tabRanking,
       stats: els.tabStats,
       timetables: els.tabTimetables,
-      announcements: els.tabAnnouncements
+      announcements: els.tabAnnouncements,
+      calendar: els.tabCalendar
     };
     const activeBtn = tabMap[which];
     Object.values(tabMap).forEach((btn) => {
