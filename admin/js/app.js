@@ -18,7 +18,8 @@ const S = { user: null, loaded: false, route: 'accueil', lastBackup: null,
     results: { cls: '', term: '', data: null, page: 1, year: '', period: 'annual', series: '', threshold: '', search: '', sort: 'desc' },
     bulletins: { classId: '', termId: '', data: null },
     logs: { q: '', actor: '', type: '', page: 1 },
-    control: { yearId: '', loadedFor: '', data: null }
+    control: { yearId: '', loadedFor: '', data: null },
+    calendar: { month: new Date().toISOString().slice(0, 7), selected: '' }
   } };
 const D = {};
 const can = (p) => S.user?.permissions?.includes(p) || false;
@@ -48,7 +49,8 @@ const LOADERS = {
   assignments: { ok: () => can('subjects.view'), url: '/api/admin/class-subjects', pick: (d) => d.assignments },
   users: { ok: () => isPrincipal(), url: '/api/admin/users', pick: (d) => { D.creatableRoles = Array.isArray(d.creatable_roles) ? d.creatable_roles : ['pedagogical']; return d.users; } },
   logs: { ok: () => isPrincipal(), url: '/api/admin/audit/logs', pick: (d) => d.logs },
-  announcements: { ok: () => isPrincipal() || can('settings.edit') || can('grades.edit'), url: '/api/admin/announcements', pick: (d) => d.announcements }
+  announcements: { ok: () => isPrincipal() || can('settings.edit') || can('grades.edit'), url: '/api/admin/announcements', pick: (d) => d.announcements },
+  calendar: { ok: () => isPrincipal() || can('settings.edit') || can('grades.edit'), url: '/api/admin/calendar-events', pick: (d) => d.events }
 };
 async function loadAll() {
   const keys = Object.keys(LOADERS).filter((k) => LOADERS[k].ok());
@@ -72,6 +74,7 @@ const ROUTES = {
   emplois: { title: 'Emplois du temps', icon: 'clock', group: 'GESTION PÉDAGOGIQUE', show: () => can('timetable.view') || can('timetable.create') || can('timetable.upload'), render: () => TT.render() },
   bulletins: { title: 'Bulletins scolaires', icon: 'file-text', group: 'GESTION PÉDAGOGIQUE', show: () => can('reports.view') || can('reports.generate') || can('grades.view'), render: vBulletins },
   annonces: { title: 'Annonces & notifications', icon: 'bell', group: 'GESTION SCOLAIRE', show: () => isPrincipal() || can('settings.edit') || can('grades.edit'), render: vAnnouncements },
+  calendrier: { title: 'Calendrier scolaire', icon: 'calendar-days', group: 'GESTION SCOLAIRE', show: () => isPrincipal() || can('settings.edit') || can('grades.edit'), render: vCalendar },
   resultats: { title: 'Résultats & Statistiques', icon: 'bar-chart', group: 'GESTION PÉDAGOGIQUE', show: () => can('reports.view') || can('grades.view'), render: vResults, list: lResults },
   administrateurs: { title: 'Administrateurs', icon: 'shield-check', group: 'ADMINISTRATION', show: isPrincipal, render: vAdmins },
   identifiants: { title: 'Gestion des identifiants', icon: 'key-round', group: 'ADMINISTRATION', show: isPrincipal, render: vCredentials },
@@ -491,6 +494,52 @@ async function announcementDelete(d) {
   await api('/api/admin/announcements/' + encodeURIComponent(d.id),{method:'DELETE'});
   await mutate(async()=>{},'Annonce supprimée.');
 }
+
+
+/* ============================== Calendrier scolaire ============================== */
+const CAL_TYPES = { HOMEWORK:'Devoir', COMPOSITION:'Composition', EXAM:'Examen', CLASS_COUNCIL:'Conseil de classe', MEETING:'Réunion', SCHOOL_EVENT:'Événement du lycée' };
+const CAL_COLORS = { HOMEWORK:'blue', COMPOSITION:'violet', EXAM:'red', CLASS_COUNCIL:'orange', MEETING:'green', SCHOOL_EVENT:'neutral' };
+const calDate = (d) => { const x=new Date(d); return Number.isNaN(x.getTime())?'':x.toLocaleDateString('fr-FR',{day:'2-digit',month:'long',year:'numeric'}); };
+const calIso = (d) => { const x=new Date(d); return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0'); };
+const calTime = (v) => v && String(v).slice(11,16)!=='00:00' ? String(v).slice(11,16) : '';
+function vCalendar() {
+  const state=S.ui.calendar, parts=state.month.split('-').map(Number), year=parts[0], month=parts[1]-1;
+  const first=new Date(year,month,1), start=new Date(year,month,1-((first.getDay()+6)%7));
+  const events=D.calendar||[], monthLabel=first.toLocaleDateString('fr-FR',{month:'long',year:'numeric'});
+  const days=Array.from({length:42},(_,i)=>{const d=new Date(start);d.setDate(start.getDate()+i);return d;});
+  const eventsFor=(day)=>events.filter(e=>String(e.starts_at).slice(0,10)===calIso(day));
+  const selected=state.selected || (calIso(new Date()).slice(0,7)===state.month?calIso(new Date()):state.month+'-01');
+  const shown=events.filter(e=>String(e.starts_at).slice(0,10)===selected);
+  const published=events.filter(e=>e.status==='PUBLISHED').length;
+  return pageHead('Calendrier scolaire','Planifiez et partagez les dates importantes de l’établissement.',btn('Programmer un événement','calendar-new','plus'))+
+    '<div class="ui-stats"><article class="ui-stat"><span class="ui-stat-label">Événements enregistrés</span><strong class="ui-stat-val">'+events.length+'</strong><span class="ui-stat-sub">Toutes les dates planifiées</span></article><article class="ui-stat"><span class="ui-stat-label">Événements publiés</span><strong class="ui-stat-val">'+published+'</strong><span class="ui-stat-sub">Visibles selon les destinataires</span></article><article class="ui-stat"><span class="ui-stat-label">À venir ce mois</span><strong class="ui-stat-val">'+events.filter(e=>String(e.starts_at).slice(0,7)===state.month&&e.status==='PUBLISHED').length+'</strong><span class="ui-stat-sub">'+esc(monthLabel)+'</span></article></div>'+
+    '<section class="ui-card ui-calendar-card"><div class="ui-calendar-toolbar"><button class="ui-icon-btn" data-act="calendar-month" data-step="-1" aria-label="Mois précédent">'+icon('chevron-left')+'</button><h2>'+esc(monthLabel.charAt(0).toUpperCase()+monthLabel.slice(1))+'</h2><button class="ui-icon-btn" data-act="calendar-month" data-step="1" aria-label="Mois suivant">'+icon('chevron-right')+'</button><button class="ui-btn ui-btn--ghost" data-act="calendar-today">Aujourd’hui</button></div>'+
+    '<div class="ui-calendar-grid ui-calendar-weekdays">'+['Lun.','Mar.','Mer.','Jeu.','Ven.','Sam.','Dim.'].map(x=>'<span>'+x+'</span>').join('')+'</div>'+
+    '<div class="ui-calendar-grid">'+days.map(day=>{const key=calIso(day),inside=day.getMonth()===month,items=eventsFor(day);return '<button type="button" class="ui-calendar-day '+(inside?'':'is-outside')+' '+(key===selected?'is-selected':'')+' '+(key===calIso(new Date())?'is-today':'')+'" data-act="calendar-select" data-date="'+key+'"><span class="ui-calendar-day-num">'+day.getDate()+'</span><span class="ui-calendar-dots">'+items.slice(0,3).map(e=>'<i class="is-'+(CAL_COLORS[e.event_type]||'neutral')+'" title="'+esc(e.title)+'"></i>').join('')+'</span><span class="ui-calendar-day-count">'+(items.length?items.length+' événement'+(items.length>1?'s':''):'')+'</span></button>';}).join('')+'</div>'+
+    '<div class="ui-calendar-legend">'+Object.entries(CAL_TYPES).map(([k,v])=>'<span><i class="is-'+CAL_COLORS[k]+'"></i>'+v+'</span>').join('')+'</div></section>'+
+    '<section class="ui-card ui-calendar-events"><div class="ui-card-top"><div><h2>'+esc(calDate(selected))+'</h2><p class="ui-card-sub">Événements prévus à cette date</p></div>'+btn('Ajouter à cette date','calendar-new','plus','ghost','data-date="'+selected+'"')+'</div>'+
+    (shown.length?'<div class="ui-calendar-event-list">'+shown.map(e=>'<article class="ui-calendar-event"><span class="ui-calendar-event-mark is-'+(CAL_COLORS[e.event_type]||'neutral')+'"></span><div class="ui-calendar-event-main"><div class="ui-tags">'+badge(CAL_TYPES[e.event_type]||'Événement',CAL_COLORS[e.event_type]||'neutral')+badge(e.status==='PUBLISHED'?'Publié':e.status==='CANCELLED'?'Annulé':'Brouillon',e.status==='PUBLISHED'?'green':e.status==='CANCELLED'?'red':'orange')+'</div><h3>'+esc(e.title)+'</h3><p>'+esc(e.description||'Aucune description.')+'</p><small>'+((Number(e.all_day))?'Toute la journée':(calTime(e.starts_at)||'Horaire à préciser')+(e.ends_at?' – '+calTime(e.ends_at):''))+' · '+esc(e.location||'Lieu non précisé')+(e.class_name?' · '+esc(e.class_name):'')+'</small></div><div class="ui-calendar-event-actions"><button class="ui-icon-btn" data-act="calendar-edit" data-id="'+e.id+'" aria-label="Modifier">'+icon('pencil')+'</button><button class="ui-icon-btn" data-act="calendar-status" data-id="'+e.id+'" data-status="'+(e.status==='PUBLISHED'?'DRAFT':'PUBLISHED')+'" aria-label="'+(e.status==='PUBLISHED'?'Dépublier':'Publier')+'">'+icon(e.status==='PUBLISHED'?'eye-off':'send')+'</button><button class="ui-icon-btn is-danger" data-act="calendar-delete" data-id="'+e.id+'" aria-label="Supprimer">'+icon('trash-2')+'</button></div></article>').join('')+'</div>':empty('calendar-days','Aucun événement ce jour','Sélectionnez une autre date ou programmez un événement.'))+'</section>';
+}
+function calendarForm(event=null, presetDate='') {
+  const e=event||{}, date=String(e.starts_at||presetDate||'').slice(0,10), endDate=String(e.ends_at||e.starts_at||presetDate||'').slice(0,10);
+  const time=calTime(e.starts_at), endTime=calTime(e.ends_at);
+  const fields=field('Intitulé',input('title',{required:true,maxlength:180,value:e.title||'',placeholder:'Ex. Composition de mathématiques'}))+
+    '<div class="ui-row">'+field('Type',select('event_type',Object.entries(CAL_TYPES).map(([value,label])=>({value,label})),e.event_type||'SCHOOL_EVENT'))+field('Destinataires',select('audience',[{value:'ALL',label:'Tout le monde'},{value:'TEACHERS',label:'Professeurs'},{value:'STUDENTS',label:'Élèves'},{value:'ADMINS',label:'Administrateurs'}],e.audience||'ALL'))+'</div>'+
+    '<div class="ui-row">'+field('Date de début',input('start_date',{type:'date',required:true,value:date}))+field('Date de fin',input('end_date',{type:'date',value:endDate}))+'</div>'+
+    '<div class="ui-row">'+field('Heure de début',input('start_time',{type:'time',value:time}))+field('Heure de fin',input('end_time',{type:'time',value:endTime}))+'</div>'+
+    field('Lieu',input('location',{maxlength:180,value:e.location||'',placeholder:'Ex. Salle polyvalente'}))+
+    field('Classe concernée (facultatif)',select('class_id',[{value:'',label:'Toutes les classes'},...(D.classes||[]).filter(x=>x.is_active).map(x=>({value:x.id,label:x.name}))],e.class_id||''))+
+    field('Description','<textarea class="ui-input" name="description" rows="4" maxlength="5000" placeholder="Informations complémentaires…">'+esc(e.description||'')+'</textarea>')+
+    '<label class="ui-check-line"><input type="checkbox" name="all_day" '+(e.all_day?'checked':'')+'> Toute la journée</label>'+
+    field('Publication',select('status',[{value:'PUBLISHED',label:'Publier immédiatement'},{value:'DRAFT',label:'Enregistrer comme brouillon'}],e.status||'PUBLISHED'));
+  formModal({title:event?'Modifier l’événement':'Programmer un événement',submitLabel:event?'Enregistrer':'Ajouter au calendrier',fields,onSubmit:async(fd,m)=>{
+    const payload={title:fd.get('title'),event_type:fd.get('event_type'),audience:fd.get('audience'),start_date:fd.get('start_date'),end_date:fd.get('end_date')||fd.get('start_date'),start_time:fd.get('start_time'),end_time:fd.get('end_time'),location:fd.get('location'),class_id:fd.get('class_id')||null,description:fd.get('description'),all_day:fd.get('all_day')==='on',status:fd.get('status')};
+    await api(event?'/api/admin/calendar-events/'+encodeURIComponent(event.id):'/api/admin/calendar-events',{method:event?'PATCH':'POST',body:JSON.stringify(payload)});
+    m.close();await mutate(async()=>{},event?'Événement mis à jour.':'Événement ajouté au calendrier.');
+  }});
+}
+async function calendarStatus(d){await api('/api/admin/calendar-events/'+encodeURIComponent(d.id),{method:'PATCH',body:JSON.stringify({status:d.status})});await mutate(async()=>{},d.status==='PUBLISHED'?'Événement publié.':'Événement dépublié.');}
+async function calendarDelete(d){if(!window.confirm('Supprimer définitivement cet événement du calendrier ?'))return;await api('/api/admin/calendar-events/'+encodeURIComponent(d.id),{method:'DELETE'});await mutate(async()=>{},'Événement supprimé.');}
 
 /* ============================== VUE : Classes ============================== */
 function vClasses() {
@@ -1128,6 +1177,10 @@ const ACT = {
   'admin-new': adminNew,
   'credential-reset': resetCredential,
   'announcement-new': announcementNew, 'announcement-edit': announcementEdit, 'announcement-toggle': announcementToggle, 'announcement-delete': announcementDelete,
+  'calendar-new': (d) => calendarForm(null,d.date||S.ui.calendar.selected), 'calendar-edit': (d) => calendarForm((D.calendar||[]).find(e=>String(e.id)===String(d.id))), 'calendar-status': calendarStatus, 'calendar-delete': calendarDelete,
+  'calendar-select': (d) => { S.ui.calendar.selected=d.date; renderRoute(false); },
+  'calendar-month': (d) => { const [y,m]=S.ui.calendar.month.split('-').map(Number); const x=new Date(y,m-1+Number(d.step),1); S.ui.calendar.month=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0'); S.ui.calendar.selected=''; renderRoute(false); },
+  'calendar-today': () => { S.ui.calendar.month=new Date().toISOString().slice(0,7); S.ui.calendar.selected=''; renderRoute(false); },
   'teacher-new': teacherNew, 'teacher-view': (d) => teacherView(d.id), 'teacher-edit': (d) => teacherEdit(d.id),
   'class-new': classNew, 'class-edit': (d) => classEdit(d.id),
   'class-students': (d) => { S.ui.students = { q: '', cls: d.id, year: '', status: '', page: 1 }; go('eleves'); },
