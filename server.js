@@ -708,6 +708,8 @@ async function adminApi(req, res, url) {
     return json(res, context.error === 'changement_mot_de_passe_requis' ? 403 : 401, {error:context.error});
   }
   const user = context.user;
+  // Définir les permissions avant d'appeler les modules qui en dépendent.
+  const can = (permission) => user.permissions.includes(permission);
 
   // Réinitialisation intégrale des données scolaires : réservée à l'administrateur principal.
   // Les comptes administrateurs, leurs rôles, permissions et sessions sont conservés.
@@ -921,7 +923,6 @@ async function adminApi(req, res, url) {
     setAdminCookie(res,newToken);
     return json(res,200,{ok:true,message:'Mot de passe modifié.'});
   }
-  const can = (permission) => user.permissions.includes(permission);
   if (await handleAdminTimetables({ req, res, url, db, user, can, json, readJsonBody, audit })) return;
   if (await handleAdminSchoolManagement({ req, res, url, db, user, can, json, readJsonBody, audit })) return;
   if (await handleAdminDeletions({ req, res, url, db, user, can, json, readJsonBody, audit })) return;
