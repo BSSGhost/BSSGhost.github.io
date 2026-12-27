@@ -35,3 +35,19 @@ CREATE TABLE IF NOT EXISTS school_announcements (
   KEY idx_school_announcements_public (is_published,published_at,expires_at),
   KEY idx_school_announcements_audience (audience)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+-- Ajout compatible si la table existait déjà avant l'ajout des surveillants.
+SET @academic_db = DATABASE();
+SET @proctor_sql = (
+  SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE school_exams ADD COLUMN proctor_teacher_id BIGINT UNSIGNED NULL AFTER room',
+    'SELECT 1')
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = @academic_db
+    AND TABLE_NAME = 'school_exams'
+    AND COLUMN_NAME = 'proctor_teacher_id'
+);
+PREPARE academic_proctor_stmt FROM @proctor_sql;
+EXECUTE academic_proctor_stmt;
+DEALLOCATE PREPARE academic_proctor_stmt;
