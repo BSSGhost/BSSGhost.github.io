@@ -129,6 +129,9 @@
     viewStats: $('prof-view-stats'),
     viewTimetables: $('prof-view-timetables'),
     viewAnnouncements: $('prof-view-announcements'),
+    viewCalendar: $('prof-view-calendar'),
+    calendarBody: $('prof-calendar-body'),
+    tabCalendar: $('prof-tab-calendar'),
     announcementsBody: $('prof-announcements-body'),
     announcementsCount: $('prof-announcements-count'),
     tabAnnouncements: $('prof-tab-announcements'),
@@ -1166,7 +1169,7 @@
   }
 
   function profViewsList() {
-    return [els.viewDash, els.viewStudents, els.viewRanking, els.viewStats, els.viewTimetables, els.viewAnnouncements, els.viewHome, els.viewClass, els.viewSubject];
+    return [els.viewDash, els.viewStudents, els.viewRanking, els.viewStats, els.viewTimetables, els.viewAnnouncements, els.viewCalendar, els.viewHome, els.viewClass, els.viewSubject];
   }
 
   function showView(target, opts) {
@@ -1286,6 +1289,29 @@
   function showAnnouncementsView() {
     showView(els.viewAnnouncements, { tab: 'announcements', afterShow: loadTeacherAnnouncements });
   }
+
+  async function loadTeacherCalendar() {
+    if (!els.calendarBody) return;
+    els.calendarBody.innerHTML = '<p class="tt-none">Chargement du calendrier…</p>';
+    try {
+      const response = await fetch('/api/teacher/calendar', { credentials: 'same-origin', cache: 'no-store' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || data.error || 'Chargement impossible');
+      const rows = Array.isArray(data.events) ? data.events : [];
+      if (!rows.length) { els.calendarBody.innerHTML = '<div class="prof-panel"><p class="tt-none">Aucun événement publié pour le moment.</p></div>'; return; }
+      const labels = { HOMEWORK:'Devoir', COMPOSITION:'Composition', EXAM:'Examen', CLASS_COUNCIL:'Conseil de classe', MEETING:'Réunion', SCHOOL_EVENT:'Événement du lycée' };
+      els.calendarBody.innerHTML = rows.map((item) => {
+        const raw = String(item.starts_at || ''), date = raw.slice(0,10), time = raw.slice(11,16);
+        const dateLabel = date ? new Date(date + 'T00:00:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'}) : '';
+        return '<article class="prof-panel" style="margin-bottom:12px;border-left:4px solid #2456a6"><div class="prof-panel-head"><h4>' + escHtml(item.title) + '</h4><span class="prof-view-subtitle">' + escHtml(labels[item.event_type] || 'Événement') + '</span></div>'
+          + '<p class="prof-view-subtitle">' + escHtml(dateLabel) + (Number(item.all_day) ? ' · Toute la journée' : (time && time !== '00:00' ? ' · ' + escHtml(time) : '')) + (item.ends_at && String(item.ends_at).slice(11,16) !== '00:00' ? ' – ' + escHtml(String(item.ends_at).slice(11,16)) : '') + '</p>'
+          + (item.location ? '<p class="prof-view-subtitle">Lieu : ' + escHtml(item.location) + '</p>' : '')
+          + (item.class_name ? '<p class="prof-view-subtitle">Classe : ' + escHtml(item.class_name) + '</p>' : '')
+          + (item.description ? '<p style="white-space:pre-wrap;line-height:1.7">' + escHtml(item.description) + '</p>' : '') + '</article>';
+      }).join('');
+    } catch (error) { els.calendarBody.innerHTML = '<div class="prof-panel"><p class="tt-none">Impossible de charger le calendrier : ' + escHtml(error.message) + '</p></div>'; }
+  }
+  function showCalendarView() { showView(els.viewCalendar, { tab: 'calendar', afterShow: loadTeacherCalendar }); }
 
   async function loadTimetables() {
     if (!els.ttBody) return;
@@ -4860,6 +4886,7 @@
     if (els.tabStats) els.tabStats.addEventListener('click', showStatsView);
     if (els.tabTimetables) els.tabTimetables.addEventListener('click', showTimetablesView);
     if (els.tabAnnouncements) els.tabAnnouncements.addEventListener('click', showAnnouncementsView);
+    if (els.tabCalendar) els.tabCalendar.addEventListener('click', showCalendarView);
     if (els.announcementsBody) els.announcementsBody.addEventListener('click', async (event) => {
       const button = event.target.closest('[data-announcement-read]');
       if (!button) return;
