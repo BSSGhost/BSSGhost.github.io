@@ -4,29 +4,40 @@ import { readFile } from 'node:fs/promises';
 
 const read = (path) => readFile(new URL('../' + path, import.meta.url), 'utf8');
 
-test('le module scolaire expose les routes sécurisées d’assiduité et de dossier', async () => {
+test('le module scolaire conserve le contrôle pédagogique, le dossier et les soumissions de notes sans assiduité', async () => {
   const service = await read('backend/services/school-management.service.js');
-  assert.match(service, /\/api\/admin\/attendance/);
+  assert.doesNotMatch(service, /\/api\/admin\/attendance|student_attendance|attendance_date|status='ABSENT'/);
   assert.match(service, /\/api\/admin\/pedagogical-control/);
-  assert.match(service, /\/dossier\$/);
-  assert.match(service, /students\.view/);
-  assert.match(service, /students\.edit/);
-  assert.match(service, /ON DUPLICATE KEY UPDATE status=VALUES\(status\)/);
+  assert.match(service, /\/api\/admin\/students\/' \+ ID \+ '\/dossier\$/);
+  assert.match(service, /\/api\/admin\/grade-submissions/);
 });
 
-test('la recherche historique ne reconstruit pas le formulaire de saisie des appels', async () => {
-  const admin = await read('admin/js/app.js');
-  assert.match(admin, /id="attendance-history-results">\$\{renderAttendanceHistory\(f\.history\.data\)\}/);
-  assert.match(admin, /results\.innerHTML=renderAttendanceHistory\(f\.data\)/);
-  assert.doesNotMatch(admin, /f\.data=await api\('\/api\/admin\/attendance\/history\?'\+params\.toString\(\)\); renderRoute\(false\);/);
+test('la réinitialisation exige le rôle principal, le mot de passe actuel et conserve les comptes administrateurs', async () => {
+  const server = await read('server.js');
+  assert.match(server, /\/api\/admin\/reset-school-data/);
+  assert.match(server, /user\.role_name !== 'principal'/);
+  assert.match(server, /passwordMatches\(password, adminRows\[0\]\.password_hash\)/);
+  assert.match(server, /protectedTables = new Set\(\['admin_users', 'admin_sessions', 'roles', 'permissions', 'role_permissions'\]\)/);
+  assert.match(server, /FOREIGN_KEY_CHECKS=0/);
 });
 
-test('l’enregistrement d’un appel synchronise le registre affiché avant le rechargement de la vue', async () => {
+test('le tableau de bord ne propose plus les absences et retards et conserve le contrôle pédagogique', async () => {
   const admin = await read('admin/js/app.js');
-  assert.match(admin, /const savedById=new Map\(records\.map\(r=>\[String\(r\.enrollment_id\),r\]\)\)/);
-  assert.match(admin, /f\.students=f\.students\.map\(s=>\{/);
-  assert.match(admin, /status:saved\.status,reason:saved\.reason/);
-  assert.ok(admin.indexOf('await api(\'/api/admin/attendance\'') < admin.indexOf('const savedById=new Map'));
+  assert.doesNotMatch(admin, /assiduite: \{|attendance-load|attendance-save|attendance-history|vAttendance|S\.ui\.attendance/);
+  assert.match(admin, /controle: \{/);
+  assert.match(admin, /function vControl\(\)/);
+  assert.match(admin, /reset-school-data/);
+});
+
+test('la migration supprime la table d’assiduité et conserve la validation des notes', async () => {
+  const sql = await read('database/migrations/school-management.sql');
+  assert.match(sql, /DROP TABLE IF EXISTS student_attendance/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS grade_submissions/);
+  assert.doesNotMatch(sql, /CREATE TABLE IF NOT EXISTS student_attendance/);
+  assert.match(sql, /UNIQUE KEY uq_grade_submission_assignment_term/);
+  const installer = await read('scripts/install-school-management.mjs');
+  assert.match(installer, /DROP TABLE IF EXISTS student_attendance/);
+  assert.match(installer, /student_attendance supprimée/);
 });
 
 test('les notes sont soumises par le professeur puis validées par un administrateur', async () => {
@@ -42,24 +53,4 @@ test('les notes sont soumises par le professeur puis validées par un administra
   assert.match(server, /notes_soumises/);
   assert.match(teacherUi, /submitActiveGrades/);
   assert.match(adminUi, /grade-review/);
-});
-
-test('la migration est additive et crée uniquement les deux tables du module', async () => {
-  const sql = await read('database/migrations/school-management.sql');
-  assert.match(sql, /CREATE TABLE IF NOT EXISTS student_attendance/);
-  assert.match(sql, /CREATE TABLE IF NOT EXISTS grade_submissions/);
-  assert.doesNotMatch(sql, /DROP TABLE|TRUNCATE TABLE|DELETE FROM/i);
-  assert.match(sql, /UNIQUE KEY uq_attendance_enrollment_date/);
-  assert.match(sql, /UNIQUE KEY uq_grade_submission_assignment_term/);
-});
-
-test('les écrans administrateur et professeur sont reliés aux nouveaux modules', async () => {
-  const admin = await read('admin/js/app.js');
-  const html = await read('index.html');
-  const pkg = JSON.parse(await read('package.json'));
-  assert.match(admin, /assiduite: \{/);
-  assert.match(admin, /controle: \{/);
-  assert.match(admin, /function studentDossier/);
-  assert.match(html, /prof-submit-grades-btn/);
-  assert.equal(pkg.scripts['install-school-management'], 'node scripts/install-school-management.mjs');
 });
