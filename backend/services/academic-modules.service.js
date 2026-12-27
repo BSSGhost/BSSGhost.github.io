@@ -210,7 +210,7 @@ export async function handleTeacherAnnouncements({req,res,db,teacher,json}) {
   if (!path.startsWith('/api/teacher/announcements')) return false;
   await ensureAcademicTables(db);
   await db.execute('CREATE TABLE IF NOT EXISTS school_announcement_reads (announcement_id BIGINT UNSIGNED NOT NULL, teacher_id BIGINT UNSIGNED NOT NULL, read_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (announcement_id,teacher_id), KEY idx_announcement_reads_teacher (teacher_id,read_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
-  const match=path.match(/^\\/api\\/teacher\\/announcements\\/(\\d+)\\/read$/);
+  const match=path.match(/^\/api\/teacher\/announcements\/(\d+)\/read$/);
   if(match && req.method==='POST'){
     const id=positiveId(match[1]);
     const [visible]=await db.execute("SELECT id FROM school_announcements WHERE id=? AND is_published=TRUE AND audience IN ('ALL','TEACHERS') AND (expires_at IS NULL OR expires_at>=CURRENT_DATE()) LIMIT 1",[id]);
