@@ -198,7 +198,7 @@ function vOverview() {
   const hello = new Date().getHours() < 18 ? 'Bonjour' : 'Bonsoir';
   const date = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const head = `<section class="ui-hero"><div><p class="ui-eyebrow">${esc(date.charAt(0).toUpperCase() + date.slice(1))}</p><h1>${hello}, ${esc(first)}</h1><p>${esc(roleLabel(S.user.role_name))} · ${esc(S.user.email || '')}</p></div></section>`;
-  return head + need(() => {
+  return head + "<section class=\"ui-card\" style=\"display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:0 0 20px\"><div><h2 style=\"margin:0 0 5px\">Centre de pilotage pédagogique</h2><p class=\"ui-card-sub\" style=\"margin:0\">Suivi des élèves en difficulté, calendrier des examens et annonces à diffuser.</p></div><a class=\"ui-btn ui-btn--primary\" href=\"/admin/academic.html\">Ouvrir le centre pédagogique →</a></section>" + need(() => {
     const st = D.overview || {}; const y = cur(); const ac = activeClasses();
     const subj = D.subjects ? D.subjects.filter((s) => s.is_active).length : null;
     const pending = D.teachers ? D.teachers.filter((t) => t.is_active && t.must_change_password).length : null;

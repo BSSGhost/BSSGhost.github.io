@@ -20,6 +20,7 @@ import { handleAdminDeletions } from './backend/services/admin-delete.service.js
 import { handleAdminCreate, creatableRoles } from './backend/services/admin-create.service.js';
 import { handleAdminSchoolYearUpdate } from './backend/services/school-year.service.js';
 import { getResultsPilotage } from './backend/services/results-pilotage.service.js';
+import { handleAdminAcademicModules, handlePublicAnnouncements } from './backend/services/academic-modules.service.js';
 import { calculateSubjectAverage, calculateGeneralAverage, parseGradeValue, isValidCoefficient } from './school-calculations.js';
 import { generateTempPasswordData } from './backend/services/admin.service.js';
 import { init as initAdminAuth } from './backend/middleware/adminAuth.js';
@@ -753,6 +754,8 @@ async function adminApi(req, res, url) {
   // Création d'un administrateur (principal uniquement — contrôles complets dans le service)
   if (await handleAdminCreate({ req, res, url, db, user, json, readJsonBody, audit, passwordHash })) return;
 
+  if (await handleAdminAcademicModules({ req, res, url, db, user, can, json, readJsonBody, audit })) return;
+
   // Gestion des administrateurs
   if (url.pathname === '/api/admin/users' && req.method === 'GET') {
     if (user.role_name !== 'principal') return json(res, 403, { error: 'droits_insuffisants' });
@@ -1397,6 +1400,11 @@ const server = createServer(async (req, res) => {
       res.writeHead(302, { Location: '/#migration', 'Cache-Control': 'no-store' });
       return res.end();
     }
+  }
+
+  if (url.pathname === '/api/public/announcements' && req.method === 'GET') {
+    try { const db = await getDb(); return await handlePublicAnnouncements({ db, res, json }); }
+    catch (error) { console.error('Public announcements:', error?.code || '', error?.message || error); return json(res, 500, { error: 'serveur_indisponible' }); }
   }
 
   // API authentification professeur — sessions serveur uniquement

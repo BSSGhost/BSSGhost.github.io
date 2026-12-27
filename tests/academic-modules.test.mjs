@@ -1,0 +1,18 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
+const service = await readFile(new URL('../backend/services/academic-modules.service.js', import.meta.url), 'utf8');
+const page = await readFile(new URL('../admin/academic.html', import.meta.url), 'utf8');
+const script = await readFile(new URL('../admin/academic.js', import.meta.url), 'utf8');
+
+test('les modules examens et annonces sont raccordés aux routes admin et publiques', () => {
+  assert.match(server, /handleAdminAcademicModules/);
+  assert.match(server, /api\\/public\\/announcements/);
+  assert.match(service, /school_exams/);
+  assert.match(service, /school_announcements/);
+  assert.match(service, /academic-dashboard/);
+  assert.match(page, /Examens & compositions/);
+  assert.match(page, /Annonces & notifications/);
+  assert.match(script, /api\\/admin\\/exams/);
+});
