@@ -14,6 +14,14 @@ test('le module scolaire expose les routes sécurisées d’assiduité et de dos
   assert.match(service, /ON DUPLICATE KEY UPDATE status=VALUES\(status\)/);
 });
 
+test('l’enregistrement d’un appel synchronise le registre affiché avant le rechargement de la vue', async () => {
+  const admin = await read('admin/js/app.js');
+  assert.match(admin, /const savedById=new Map\(records\.map\(r=>\[String\(r\.enrollment_id\),r\]\)\)/);
+  assert.match(admin, /f\.students=f\.students\.map\(s=>\{/);
+  assert.match(admin, /status:saved\.status,reason:saved\.reason/);
+  assert.ok(admin.indexOf('await api(\'/api/admin/attendance\'') < admin.indexOf('const savedById=new Map'));
+});
+
 test('les notes sont soumises par le professeur puis validées par un administrateur', async () => {
   const service = await read('backend/services/school-management.service.js');
   const server = await read('server.js');
