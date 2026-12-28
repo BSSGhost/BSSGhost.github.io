@@ -90,7 +90,7 @@ function buildNav() {
   $('nav').innerHTML = GROUPS.map((g) => {
     const items = Object.entries(ROUTES).filter(([, r]) => r.group === g && r.show());
     if (!items.length) return '';
-    return `<div class="ui-nav-group"><p class="ui-nav-label">${g}</p>${items.map(([k, r]) => `<a class="ui-nav-item" href="#/${k}" data-route="${k}" title="${esc(r.title)}">${icon(r.icon)}<span>${esc(r.title)}</span></a>`).join('')}${g === 'COMPTE' ? `<button type="button" class="ui-nav-item" data-act="logout" title="Déconnexion">${icon('log-out')}<span>Déconnexion</span></button>` : ''}</div>`;
+    return `<div class="ui-nav-group"><p class="ui-nav-label">${g}</p>${items.map(([k, r]) => { const unread = k === 'notifications' ? (D.calendarNotifications || []).filter((n) => !n.read_at).length : 0; return `<a class="ui-nav-item" href="#/${k}" data-route="${k}" title="${esc(r.title)}">${icon(r.icon)}<span>${esc(r.title)}</span>${unread ? `<b class="ui-nav-count">${unread > 99 ? '99+' : unread}</b>` : ''}</a>`; }).join('')}${g === 'COMPTE' ? `<button type="button" class="ui-nav-item" data-act="logout" title="Déconnexion">${icon('log-out')}<span>Déconnexion</span></button>` : ''}</div>`;
   }).join('');
 }
 function currentRouteName() { const n = location.hash.replace(/^#\/?/, '').split('?')[0] || 'accueil'; return ROUTES[n]?.show() ? n : 'accueil'; }
@@ -1263,7 +1263,8 @@ async function boot() {
   $('profile-name').textContent = u.full_name || ''; $('profile-role').textContent = roleLabel(u.role_name); $('profile-initials').textContent = initials(u.full_name);
   try { document.body.classList.toggle('sb-collapsed', localStorage.getItem('sm-sb') === '1'); } catch {}
   S.loaded = false; renderRoute();
-  await loadAll(); 
+  await loadAll();
+  buildNav();
   renderRoute();
 }
 let sessionInitialization = null;
@@ -1307,7 +1308,11 @@ $('change-form').addEventListener('submit', async (event) => {
   event.preventDefault(); $('change-error').textContent = '';
   if ($('new-password').value !== $('confirm-password').value) { $('change-error').textContent = 'Les mots de passe ne correspondent pas.'; return; }
   const b = $('change-submit'); b.disabled = true; b.classList.add('is-loading');
-  try { await api('/api/admin/change-password', { method: 'POST', body: JSON.stringify({ oldPassword: $('old-password').value, newPassword: $('new-password').value }) }); $('change-form').reset(); await initializeSession(); toast('Mot de passe modifié avec succès.'); }
+  try { await api('/api/admin/change-password', { method: 'POST', body: JSON.stringify({ oldPassword: $('old-password').value, newPassword: $('new-password').value }) }); $('change-form').reset(); await window.setInterval(async () => {
+  if (!S.user) return;
+  try { const data = await api('/api/admin/calendar-notifications'); D.calendarNotifications = data.notifications || []; buildNav(); if (S.route === 'notifications') renderRoute(false); } catch {}
+}, 60000);
+initializeSession(); toast('Mot de passe modifié avec succès.'); }
   catch (error) { $('change-error').textContent = error.message; }
   finally { b.disabled = false; b.classList.remove('is-loading'); }
 });
