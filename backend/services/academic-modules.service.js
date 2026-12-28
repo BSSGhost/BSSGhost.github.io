@@ -84,6 +84,37 @@ async function ensureCalendarTable(db) {
   }
   await calendarSchemaReady;
 }
+
+async function ensureCalendarNotificationsTable(db) {
+  await db.execute(`CREATE TABLE IF NOT EXISTS school_calendar_notifications (
+    event_id BIGINT UNSIGNED NOT NULL,
+    recipient_type ENUM('ADMIN','TEACHER') NOT NULL,
+    recipient_id BIGINT UNSIGNED NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    read_at DATETIME NULL,
+    PRIMARY KEY (event_id,recipient_type,recipient_id),
+    KEY idx_calendar_notifications_recipient (recipient_type,recipient_id,read_at,created_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+}
+async function dispatchCalendarNotifications(db,eventId,creatorId) {
+  await ensureCalendarNotificationsTable(db);
+  const [events]=await db.execute("SELECT id,audience,class_id,status,created_by FROM school_calendar_events WHERE id=? LIMIT 1",[eventId]);
+  const event=events[0];
+  if(!event || event.status!=='PUBLISHED') return;
+  await db.execute(`INSERT IGNORE INTO school_calendar_notifications(event_id,recipient_type,recipient_id)
+    SELECT ?, 'ADMIN', u.id FROM admin_users u WHERE u.is_active=TRUE AND u.id<>?`,[eventId,creatorId||event.created_by||0]);
+  if(event.audience==='ALL'||event.audience==='TEACHERS'){
+    const sql=event.class_id
+      ? `INSERT IGNORE INTO school_calendar_notifications(event_id,recipient_type,recipient_id)
+         SELECT ?, 'TEACHER', t.id FROM teachers t
+         JOIN teacher_class_access a ON a.teacher_id=t.id AND a.class_id=? AND a.is_active=TRUE
+         WHERE t.is_active=TRUE`
+      : `INSERT IGNORE INTO school_calendar_notifications(event_id,recipient_type,recipient_id)
+         SELECT ?, 'TEACHER', t.id FROM teachers t WHERE t.is_active=TRUE`;
+    await db.execute(sql,event.class_id?[eventId,event.class_id]:[eventId]);
+  }
+}
+
 const calendarTypes = new Set(['HOMEWORK','COMPOSITION','EXAM','CLASS_COUNCIL','MEETING','SCHOOL_EVENT']);
 const calendarAudiences = new Set(['ALL','TEACHERS','STUDENTS','ADMINS']);
 const validCalendarDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(String(value || '')) && !Number.isNaN(new Date(String(value) + 'T00:00:00Z').getTime());
@@ -96,9 +127,23 @@ function allowedManager(user, can) {
 export async function handleAdminAcademicModules(h) {
   const { req, res, url, db, user, can, json, readJsonBody, audit } = h;
   const p = url.pathname;
-  if (!p.startsWith('/api/admin/academic-dashboard') && !p.startsWith('/api/admin/exams') && !p.startsWith('/api/admin/announcements') && !p.startsWith('/api/admin/calendar-events')) return false;
+  if (!p.startsWith('/api/admin/academic-dashboard') && !p.startsWith('/api/admin/exams') && !p.startsWith('/api/admin/announcements') && !p.startsWith('/api/admin/calendar-events') && !p.startsWith('/api/admin/calendar-notifications')) return false;
   await ensureAcademicTables(db);
-  if (p.startsWith('/api/admin/calendar-events')) await ensureCalendarTable(db);
+  if (p.startsWith('/api/admin/calendar-events') || p.startsWith('/api/admin/calendar-notifications')) { await ensureCalendarTable(db); await ensureCalendarNotificationsTable(db); }
+
+  if (p === '/api/admin/calendar-notifications' && req.method === 'GET') {
+    const [rows]=await db.execute(`SELECT n.event_id AS id,n.created_at,n.read_at,e.title,e.description,e.event_type,e.starts_at,e.ends_at,e.all_day,e.location,e.class_id,c.name AS class_name
+      FROM school_calendar_notifications n JOIN school_calendar_events e ON e.id=n.event_id LEFT JOIN classes c ON c.id=e.class_id
+      WHERE n.recipient_type='ADMIN' AND n.recipient_id=? ORDER BY n.created_at DESC LIMIT 100`,[user.id]);
+    return json(res,200,{notifications:rows,unread_count:rows.filter(row=>!row.read_at).length});
+  }
+  const adminCalendarRead=p.match(/^\\/api\\/admin\\/calendar-notifications\\/(\\d+)\\/read$/);
+  if(adminCalendarRead && req.method==='POST'){
+    const id=positiveId(adminCalendarRead[1]);
+    const [result]=await db.execute("UPDATE school_calendar_notifications SET read_at=COALESCE(read_at,NOW()) WHERE event_id=? AND recipient_type='ADMIN' AND recipient_id=?",[id,user.id]);
+    if(!result.affectedRows)return json(res,404,{error:'notification_introuvable'});
+    return json(res,200,{ok:true});
+  }
 
   if (p === '/api/admin/academic-dashboard' && req.method === 'GET') {
     if (!(can('reports.view') || can('grades.view'))) return json(res,403,{error:'droits_insuffisants'});
@@ -209,20 +254,21 @@ export async function handleAdminAcademicModules(h) {
     if(endsAt&&new Date(endsAt.replace(' ','T')+'Z')<new Date(startsAt.replace(' ','T')+'Z')) return json(res,400,{error:'plage_horaire_invalide'});
     const [result]=await db.execute('INSERT INTO school_calendar_events(title,description,event_type,starts_at,ends_at,all_day,location,class_id,audience,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[title,description,type,startsAt,endsAt,allDay?1:0,location,classId,audience,status,user.id]);
     await audit(db,user.id,'calendar_event_created','school_calendar_event',req,{event_id:result.insertId,event_type:type,status});
+    if(status==='PUBLISHED') await dispatchCalendarNotifications(db,result.insertId,user.id);
     return json(res,201,{ok:true,id:result.insertId});
   }
   const calendarMatch=p.match(/^\/api\/admin\/calendar-events\/(\d+)$/);
   if(calendarMatch&&req.method==='PATCH'){
     if(!allowedManager(user,can))return json(res,403,{error:'droits_insuffisants'});
     const id=positiveId(calendarMatch[1]),body=await readJsonBody(req);
-    if(body.status!==undefined){const status=String(body.status).toUpperCase();if(!['DRAFT','PUBLISHED','CANCELLED'].includes(status))return json(res,400,{error:'statut_invalide'});const [result]=await db.execute('UPDATE school_calendar_events SET status=? WHERE id=?',[status,id]);if(!result.affectedRows)return json(res,404,{error:'evenement_introuvable'});await audit(db,user.id,'calendar_event_status_updated','school_calendar_event',req,{event_id:id,status});return json(res,200,{ok:true});}
+    if(body.status!==undefined){const status=String(body.status).toUpperCase();if(!['DRAFT','PUBLISHED','CANCELLED'].includes(status))return json(res,400,{error:'statut_invalide'});const [result]=await db.execute('UPDATE school_calendar_events SET status=? WHERE id=?',[status,id]);if(!result.affectedRows)return json(res,404,{error:'evenement_introuvable'});if(status==='PUBLISHED')await dispatchCalendarNotifications(db,id,user.id);await audit(db,user.id,'calendar_event_status_updated','school_calendar_event',req,{event_id:id,status});return json(res,200,{ok:true});}
     const title=clean(body.title,180),description=clean(body.description,5000)||null,type=String(body.event_type||'SCHOOL_EVENT').toUpperCase(),audience=String(body.audience||'ALL').toUpperCase(),startDate=String(body.start_date||''),endDate=String(body.end_date||'')||startDate,startTime=String(body.start_time||''),endTime=String(body.end_time||''),allDay=body.all_day===true,location=clean(body.location,180)||null,classId=body.class_id?positiveId(body.class_id):null,status=String(body.status||'DRAFT').toUpperCase();
     if(!title||!validCalendarDate(startDate)||!validCalendarDate(endDate)||endDate<startDate||!calendarTypes.has(type)||!calendarAudiences.has(audience)||!['DRAFT','PUBLISHED','CANCELLED'].includes(status)||(body.class_id&&!classId))return json(res,400,{error:'donnees_invalides'});
     if((startTime&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime))||(endTime&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(endTime)))return json(res,400,{error:'heure_invalide'});
     if(classId){const [valid]=await db.execute('SELECT id FROM classes WHERE id=? LIMIT 1',[classId]);if(!valid.length)return json(res,400,{error:'classe_introuvable'});}
     const startsAt=calendarDateTime(startDate,allDay?'00:00':startTime),endsAt=allDay?calendarDateTime(endDate,'23:59'):endTime?calendarDateTime(endDate,endTime):null;
     const [result]=await db.execute('UPDATE school_calendar_events SET title=?,description=?,event_type=?,starts_at=?,ends_at=?,all_day=?,location=?,class_id=?,audience=?,status=? WHERE id=?',[title,description,type,startsAt,endsAt,allDay?1:0,location,classId,audience,status,id]);
-    if(!result.affectedRows)return json(res,404,{error:'evenement_introuvable'});await audit(db,user.id,'calendar_event_updated','school_calendar_event',req,{event_id:id,status});return json(res,200,{ok:true});
+    if(!result.affectedRows)return json(res,404,{error:'evenement_introuvable'});if(status==='PUBLISHED')await dispatchCalendarNotifications(db,id,user.id);await audit(db,user.id,'calendar_event_updated','school_calendar_event',req,{event_id:id,status});return json(res,200,{ok:true});
   }
   if(calendarMatch&&req.method==='DELETE'){
     if(!allowedManager(user,can))return json(res,403,{error:'droits_insuffisants'});
@@ -329,8 +375,24 @@ export async function handlePublicExams({db,res,json}) {
 }
 
 export async function handleTeacherCalendar({req,res,db,teacher,json}) {
-  if(req.method!=='GET'||req.url?.split('?')[0]!=='/api/teacher/calendar')return false;
+  const path=req.url?.split('?')[0]||'';
+  if(!path.startsWith('/api/teacher/calendar'))return false;
   await ensureCalendarTable(db);
+  await ensureCalendarNotificationsTable(db);
+  const readMatch=path.match(/^\\/api\\/teacher\\/calendar-notifications\\/(\\d+)\\/read$/);
+  if(readMatch&&req.method==='POST'){
+    const id=positiveId(readMatch[1]);
+    const [result]=await db.execute("UPDATE school_calendar_notifications SET read_at=COALESCE(read_at,NOW()) WHERE event_id=? AND recipient_type='TEACHER' AND recipient_id=?",[id,teacher.id]);
+    if(!result.affectedRows)return json(res,404,{error:'notification_introuvable'});
+    return json(res,200,{ok:true});
+  }
+  if(path==='/api/teacher/calendar-notifications'&&req.method==='GET'){
+    const [rows]=await db.execute(`SELECT n.event_id AS id,n.created_at,n.read_at,e.title,e.description,e.event_type,e.starts_at,e.ends_at,e.all_day,e.location,e.class_id,c.name AS class_name
+      FROM school_calendar_notifications n JOIN school_calendar_events e ON e.id=n.event_id LEFT JOIN classes c ON c.id=e.class_id
+      WHERE n.recipient_type='TEACHER' AND n.recipient_id=? ORDER BY n.created_at DESC LIMIT 100`,[teacher.id]);
+    return json(res,200,{notifications:rows,unread_count:rows.filter(row=>!row.read_at).length});
+  }
+  if(req.method!=='GET'||path!=='/api/teacher/calendar')return false;
   const [rows]=await db.execute(`SELECT e.id,e.title,e.description,e.event_type,e.starts_at,e.ends_at,e.all_day,e.location,c.name AS class_name
     FROM school_calendar_events e LEFT JOIN classes c ON c.id=e.class_id
     WHERE e.status='PUBLISHED' AND e.audience IN ('ALL','TEACHERS') AND e.starts_at>=DATE_SUB(CURRENT_DATE(),INTERVAL 30 DAY)
