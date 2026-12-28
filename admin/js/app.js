@@ -50,7 +50,8 @@ const LOADERS = {
   users: { ok: () => isPrincipal(), url: '/api/admin/users', pick: (d) => { D.creatableRoles = Array.isArray(d.creatable_roles) ? d.creatable_roles : ['pedagogical']; return d.users; } },
   logs: { ok: () => isPrincipal(), url: '/api/admin/audit/logs', pick: (d) => d.logs },
   announcements: { ok: () => isPrincipal() || can('settings.edit') || can('grades.edit'), url: '/api/admin/announcements', pick: (d) => d.announcements },
-  calendar: { ok: () => isPrincipal() || can('settings.edit') || can('grades.edit'), url: '/api/admin/calendar-events', pick: (d) => d.events }
+  calendar: { ok: () => isPrincipal() || can('settings.edit') || can('grades.edit'), url: '/api/admin/calendar-events', pick: (d) => d.events },
+  calendarNotifications: { ok: () => true, url: '/api/admin/calendar-notifications', pick: (d) => d.notifications }
 };
 async function loadAll() {
   const keys = Object.keys(LOADERS).filter((k) => LOADERS[k].ok());
@@ -75,6 +76,7 @@ const ROUTES = {
   bulletins: { title: 'Bulletins scolaires', icon: 'file-text', group: 'GESTION PÉDAGOGIQUE', show: () => can('reports.view') || can('reports.generate') || can('grades.view'), render: vBulletins },
   annonces: { title: 'Annonces & notifications', icon: 'bell', group: 'GESTION SCOLAIRE', show: () => isPrincipal() || can('settings.edit') || can('grades.edit'), render: vAnnouncements },
   calendrier: { title: 'Calendrier scolaire', icon: 'calendar-days', group: 'GESTION SCOLAIRE', show: () => isPrincipal() || can('settings.edit') || can('grades.edit'), render: vCalendar },
+  notifications: { title: 'Notifications', icon: 'bell', group: 'GESTION SCOLAIRE', show: () => true, render: vCalendarNotifications },
   resultats: { title: 'Résultats & Statistiques', icon: 'bar-chart', group: 'GESTION PÉDAGOGIQUE', show: () => can('reports.view') || can('grades.view'), render: vResults, list: lResults },
   administrateurs: { title: 'Administrateurs', icon: 'shield-check', group: 'ADMINISTRATION', show: isPrincipal, render: vAdmins },
   identifiants: { title: 'Gestion des identifiants', icon: 'key-round', group: 'ADMINISTRATION', show: isPrincipal, render: vCredentials },
@@ -495,6 +497,18 @@ async function announcementDelete(d) {
   await mutate(async()=>{},'Annonce supprimée.');
 }
 
+
+
+function vCalendarNotifications() {
+  const rows=D.calendarNotifications||[], unread=rows.filter(x=>!x.read_at).length;
+  return pageHead('Notifications','Les événements du calendrier publiés par les autres administrateurs.')+
+    '<div class="ui-stats"><article class="ui-stat"><span class="ui-stat-label">Notifications reçues</span><strong class="ui-stat-val">'+rows.length+'</strong></article><article class="ui-stat"><span class="ui-stat-label">Non lues</span><strong class="ui-stat-val">'+unread+'</strong></article></div>'+
+    (rows.length?'<div class="ui-cards">'+rows.map(e=>{const date=fmtDateTime(e.starts_at),time=e.all_day?'Toute la journée':(String(e.starts_at||'').slice(11,16)||'Horaire à préciser');return '<article class="ui-card '+(!e.read_at?'is-unread':'')+'"><div class="ui-card-top"><div><div class="ui-tags">'+badge(({HOMEWORK:'Devoir',COMPOSITION:'Composition',EXAM:'Examen',CLASS_COUNCIL:'Conseil de classe',MEETING:'Réunion',SCHOOL_EVENT:'Événement'})[e.event_type]||'Événement','blue')+badge(e.read_at?'Lue':'Nouvelle',e.read_at?'neutral':'orange')+'</div><h2>'+esc(e.title)+'</h2></div>'+(e.read_at?'':btn('Marquer comme lue','calendar-notification-read','check','ghost','data-id="'+e.id+'"'))+'</div><p>'+esc(e.description||'Aucune description.')+'</p><p class="ui-card-sub">'+esc(date)+' · '+esc(time)+(e.ends_at?' – '+esc(String(e.ends_at).slice(11,16)):'')+' · '+esc(e.location||'Lieu non précisé')+(e.class_name?' · '+esc(e.class_name):'')+'</p></article>';}).join('')+'</div>':empty('bell','Aucune notification','Les nouveaux événements publiés apparaîtront ici.'));
+}
+async function calendarNotificationRead(d) {
+  await api('/api/admin/calendar-notifications/'+encodeURIComponent(d.id)+'/read',{method:'POST',body:'{}'});
+  await mutate(async()=>{},'Notification marquée comme lue.');
+}
 
 /* ============================== Calendrier scolaire ============================== */
 const CAL_TYPES = { HOMEWORK:'Devoir', COMPOSITION:'Composition', EXAM:'Examen', CLASS_COUNCIL:'Conseil de classe', MEETING:'Réunion', SCHOOL_EVENT:'Événement du lycée' };
@@ -1177,6 +1191,7 @@ const ACT = {
   'admin-new': adminNew,
   'credential-reset': resetCredential,
   'announcement-new': announcementNew, 'announcement-edit': announcementEdit, 'announcement-toggle': announcementToggle, 'announcement-delete': announcementDelete,
+  'calendar-notification-read': calendarNotificationRead,
   'calendar-new': (d) => calendarForm(null,d.date||S.ui.calendar.selected), 'calendar-edit': (d) => calendarForm((D.calendar||[]).find(e=>String(e.id)===String(d.id))), 'calendar-status': calendarStatus, 'calendar-delete': calendarDelete,
   'calendar-select': (d) => { S.ui.calendar.selected=d.date; renderRoute(false); },
   'calendar-month': (d) => { const [y,m]=S.ui.calendar.month.split('-').map(Number); const x=new Date(y,m-1+Number(d.step),1); S.ui.calendar.month=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0'); S.ui.calendar.selected=''; renderRoute(false); },
