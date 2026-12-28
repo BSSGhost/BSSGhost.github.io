@@ -140,7 +140,7 @@ export async function handleAdminAcademicModules(h) {
   const adminCalendarRead=p.match(/^\/api\/admin\/calendar-notifications\/(\d+)\/read$/);
   if(adminCalendarRead && req.method==='POST'){
     const id=positiveId(adminCalendarRead[1]);
-    const [result]=await db.execute("UPDATE school_calendar_notifications SET read_at=COALESCE(read_at,NOW()) WHERE event_id=? AND recipient_type='ADMIN' AND recipient_id=?",[id,user.id]);
+    const [result]=await db.execute("UPDATE school_calendar_notifications SET read_at=NOW() WHERE event_id=? AND recipient_type='ADMIN' AND recipient_id=?",[id,user.id]);
     if(!result.affectedRows)return json(res,404,{error:'notification_introuvable'});
     return json(res,200,{ok:true});
   }
@@ -382,7 +382,7 @@ export async function handleTeacherCalendar({req,res,db,teacher,json}) {
   const readMatch=path.match(/^\/api\/teacher\/calendar-notifications\/(\d+)\/read$/);
   if(readMatch&&req.method==='POST'){
     const id=positiveId(readMatch[1]);
-    const [result]=await db.execute("UPDATE school_calendar_notifications SET read_at=COALESCE(read_at,NOW()) WHERE event_id=? AND recipient_type='TEACHER' AND recipient_id=?",[id,teacher.id]);
+    const [result]=await db.execute("UPDATE school_calendar_notifications SET read_at=NOW() WHERE event_id=? AND recipient_type='TEACHER' AND recipient_id=?",[id,teacher.id]);
     if(!result.affectedRows)return json(res,404,{error:'notification_introuvable'});
     return json(res,200,{ok:true});
   }
