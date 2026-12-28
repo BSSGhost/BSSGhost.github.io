@@ -572,3 +572,5 @@ button.ui-alert:hover { filter: brightness(.97); transform: translateX(2px); }
 .ui-icon-btn.is-danger{color:#c23b3b}
 .ui-check-line{display:flex;align-items:center;gap:9px;margin:12px 0;font-size:.86rem;font-weight:600}
 @media(max-width:650px){.ui-calendar-card{padding:12px}.ui-calendar-grid{gap:3px}.ui-calendar-day{min-height:68px;padding:6px 4px;border-radius:8px}.ui-calendar-day-count{font-size:.58rem}.ui-calendar-toolbar{gap:5px}.ui-calendar-toolbar h2{font-size:.95rem}.ui-calendar-event{padding:11px;gap:8px}.ui-calendar-event-actions{flex-direction:column}}
+
+.ui-nav-count{display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;padding:0 5px;margin-left:auto;border-radius:999px;background:#e5484d;color:#fff;font-size:10px;font-weight:800;line-height:1}.ui-card.is-unread{border-color:#b8c9ed;background:linear-gradient(120deg,#f7faff 0%,#fff 55%)}
