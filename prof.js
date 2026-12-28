@@ -1244,10 +1244,13 @@
   async function refreshTeacherAnnouncementCount() {
     if (!els.announcementsCount || !isAuthenticated()) return;
     try {
-      const response = await fetch('/api/teacher/announcements', { credentials: 'same-origin', cache: 'no-store' });
-      if (!response.ok) return;
-      const data = await response.json().catch(() => ({}));
-      const unread = Number(data.unread_count || 0);
+      const [annRes, calRes] = await Promise.all([
+        fetch('/api/teacher/announcements', { credentials: 'same-origin', cache: 'no-store' }),
+        fetch('/api/teacher/calendar-notifications', { credentials: 'same-origin', cache: 'no-store' })
+      ]);
+      const ann = annRes.ok ? await annRes.json().catch(() => ({})) : {};
+      const cal = calRes.ok ? await calRes.json().catch(() => ({})) : {};
+      const unread = Number(ann.unread_count || 0) + Number(cal.unread_count || 0);
       els.announcementsCount.textContent = String(unread);
       els.announcementsCount.hidden = unread === 0;
     } catch {}
@@ -1257,22 +1260,25 @@
     if (!els.announcementsBody) return;
     els.announcementsBody.innerHTML = '<p class="tt-none">Chargement des notifications…</p>';
     try {
-      const response = await fetch('/api/teacher/announcements', { credentials: 'same-origin', cache: 'no-store' });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.message || data.error || 'Chargement impossible');
-      const rows = Array.isArray(data.announcements) ? data.announcements : [];
-      const unread = rows.filter((item) => !Number(item.is_read)).length;
+      const [annRes, calRes] = await Promise.all([
+        fetch('/api/teacher/announcements', { credentials: 'same-origin', cache: 'no-store' }),
+        fetch('/api/teacher/calendar-notifications', { credentials: 'same-origin', cache: 'no-store' })
+      ]);
+      const annData = await annRes.json().catch(() => ({}));
+      const calData = await calRes.json().catch(() => ({}));
+      if (!annRes.ok) throw new Error(annData.message || annData.error || 'Chargement impossible');
+      if (!calRes.ok) throw new Error(calData.message || calData.error || 'Chargement des événements impossible');
+      const rows = Array.isArray(annData.announcements) ? annData.announcements : [];
+      const events = Array.isArray(calData.notifications) ? calData.notifications : [];
+      const unread = rows.filter(x => !Number(x.is_read)).length + events.filter(x => !x.read_at).length;
       if (els.announcementsCount) {
         els.announcementsCount.textContent = String(unread);
         els.announcementsCount.hidden = unread === 0;
       }
-      if (!rows.length) {
-        els.announcementsBody.innerHTML = '<div class="prof-panel"><p class="tt-none">Aucune annonce pour le moment. Les informations publiées par l’administration apparaîtront ici.</p></div>';
-        return;
-      }
       const priorityLabel = { URGENT: 'Urgente', IMPORTANT: 'Importante', NORMAL: 'Normale' };
       const categoryLabel = { GENERAL: 'Information générale', COMPOSITION: 'Composition', MEETING: 'Réunion', CLASS_COUNCIL: 'Conseil de classe', RESULTS: 'Résultats' };
-      els.announcementsBody.innerHTML = rows.map((item) => {
+      const eventLabel = { HOMEWORK:'Devoir', COMPOSITION:'Composition', EXAM:'Examen', CLASS_COUNCIL:'Conseil de classe', MEETING:'Réunion', SCHOOL_EVENT:'Événement du lycée' };
+      const announcementsHtml = rows.map((item) => {
         const unreadClass = Number(item.is_read) ? '' : ' is-unread';
         const date = item.published_at ? new Date(item.published_at).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }) : '';
         return '<article class="prof-panel' + unreadClass + '" style="margin-bottom:14px;border-left:4px solid ' + (item.priority === 'URGENT' ? '#dc5555' : item.priority === 'IMPORTANT' ? '#e9a23b' : '#2456a6') + '">'
@@ -1282,14 +1288,28 @@
           + (Number(item.is_read) ? '' : '<div style="display:flex;justify-content:flex-end;margin-top:12px"><button type="button" class="prof-hero-cta" data-announcement-read="' + Number(item.id) + '">Marquer comme lue</button></div>')
           + '</article>';
       }).join('');
+      const eventsHtml = events.map((item) => {
+        const raw=String(item.starts_at||''), date=raw.slice(0,10), time=raw.slice(11,16);
+        const dateLabel=date?new Date(date+'T00:00:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):'';
+        return '<article class="prof-panel' + (item.read_at?'':' is-unread') + '" style="margin-bottom:14px;border-left:4px solid #8b5cf6">'
+          + '<div class="prof-panel-head"><h4>' + escHtml(item.title) + '</h4><span class="prof-view-subtitle">Calendrier · ' + escHtml(eventLabel[item.event_type]||'Événement') + '</span></div>'
+          + '<p class="prof-view-subtitle">' + escHtml(dateLabel) + (Number(item.all_day)?' · Toute la journée':(time&&time!=='00:00'?' · '+escHtml(time):'')) + (item.ends_at&&String(item.ends_at).slice(11,16)!=='00:00'?' – '+escHtml(String(item.ends_at).slice(11,16)):'') + '</p>'
+          + (item.location?'<p class="prof-view-subtitle">Lieu : '+escHtml(item.location)+'</p>':'')
+          + (item.class_name?'<p class="prof-view-subtitle">Classe : '+escHtml(item.class_name)+'</p>':'')
+          + (item.description?'<p style="white-space:pre-wrap;line-height:1.7">'+escHtml(item.description)+'</p>':'')
+          + '<div class="prof-view-subtitle">' + (item.read_at?'Déjà lue':'Nouvelle notification') + '</div>'
+          + (item.read_at?'':'<div style="display:flex;justify-content:flex-end;margin-top:12px"><button type="button" class="prof-hero-cta" data-calendar-read="'+Number(item.id)+'">Marquer comme lue</button></div>')
+          + '</article>';
+      }).join('');
+      if (!rows.length && !events.length) {
+        els.announcementsBody.innerHTML = '<div class="prof-panel"><p class="tt-none">Aucune notification pour le moment. Les annonces et événements publiés par l’administration apparaîtront ici.</p></div>';
+        return;
+      }
+      els.announcementsBody.innerHTML = eventsHtml + announcementsHtml;
     } catch (error) {
       els.announcementsBody.innerHTML = '<div class="prof-panel"><p class="tt-none">Impossible de charger les notifications : ' + escHtml(error.message) + '</p></div>';
     }
   }
-  function showAnnouncementsView() {
-    showView(els.viewAnnouncements, { tab: 'announcements', afterShow: loadTeacherAnnouncements });
-  }
-
   async function loadTeacherCalendar() {
     if (!els.calendarBody) return;
     els.calendarBody.innerHTML = '<p class="tt-none">Chargement du calendrier…</p>';
@@ -4889,15 +4909,20 @@
     if (els.tabAnnouncements) els.tabAnnouncements.addEventListener('click', showAnnouncementsView);
     if (els.tabCalendar) els.tabCalendar.addEventListener('click', showCalendarView);
     if (els.announcementsBody) els.announcementsBody.addEventListener('click', async (event) => {
+      const calendarButton = event.target.closest('[data-calendar-read]');
       const button = event.target.closest('[data-announcement-read]');
-      if (!button) return;
-      button.disabled = true;
+      if (!calendarButton && !button) return;
+      const target = calendarButton || button;
+      target.disabled = true;
       try {
-        const response = await fetch('/api/teacher/announcements/' + encodeURIComponent(button.dataset.announcementRead) + '/read', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const endpoint = calendarButton
+          ? '/api/teacher/calendar-notifications/' + encodeURIComponent(calendarButton.dataset.calendarRead) + '/read'
+          : '/api/teacher/announcements/' + encodeURIComponent(button.dataset.announcementRead) + '/read';
+        const response = await fetch(endpoint, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.message || data.error || 'Action impossible');
         await loadTeacherAnnouncements();
-      } catch (error) { button.disabled = false; window.alert(error.message); }
+      } catch (error) { target.disabled = false; window.alert(error.message); }
     });
 
     /* Boutons de la bannière "Votre espace professeur" */
